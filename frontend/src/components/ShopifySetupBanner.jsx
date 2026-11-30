@@ -130,7 +130,7 @@ export default function ShopifySetupBanner() {
                   <button
                     type="submit"
                     disabled={connectState === 'checking'}
-                    className="mt-2 sm:mt-0 flex items-center justify-center gap-2 rounded-xl sm:rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#2B1600] active:translate-y-0 active:scale-95 disabled:opacity-75 cursor-pointer whitespace-nowrap"
+                    className="mt-2 sm:mt-0 flex items-center justify-center gap-2 rounded-xl sm:rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95 disabled:opacity-75 cursor-pointer whitespace-nowrap"
                   >
                     {connectState === 'checking' ? (
                       <>
