@@ -3,7 +3,9 @@ import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import MetricsAndBrands from './components/MetricsAndBrands';
 import VelocityPillars from './components/VelocityPillars';
+import ShopifySetupBanner from './components/ShopifySetupBanner';
 import EspressoBanner from './components/EspressoBanner';
+import PricingSection from './components/PricingSection';
 import StoriesAndEcosystem from './components/StoriesAndEcosystem';
 import Footer from './components/Footer';
 
@@ -31,10 +33,12 @@ export default function App() {
       <main>
         <HeroSection />
         {/* Curtain-book stacking sheet: rises smoothly over the pinned Hero section */}
-        <div className="relative z-30 -mt-[100vh] rounded-t-[36px] sm:rounded-t-[44px] bg-white shadow-[0_-28px_72px_-14px_rgba(43,22,0,0.22)]">
+        <div className="relative z-30 -mt-[100vh] rounded-t-[1.75rem] sm:rounded-t-[2.25rem] lg:rounded-t-[2.5rem] overflow-hidden bg-white shadow-[0_-1.25rem_3.5rem_-0.75rem_rgba(43,22,0,0.16)] border-t border-[#2B1600]/6">
           <MetricsAndBrands />
           <VelocityPillars />
+          <ShopifySetupBanner />
           <EspressoBanner />
+          <PricingSection />
           <StoriesAndEcosystem />
           <Footer />
         </div>

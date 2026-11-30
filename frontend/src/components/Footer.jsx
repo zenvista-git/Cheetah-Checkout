@@ -18,7 +18,7 @@ export default function Footer() {
   return (
     <>
       <section id="demo-cta" className="bg-[#F3ECE0] px-6 pb-16">
-        <div className="mx-auto max-w-6xl rounded-[32px] bg-[#2B1600] px-6 py-14 text-center text-[#FCF9F2] sm:px-12">
+        <div className="mx-auto max-w-6xl rounded-[2rem] bg-[#2B1600] px-6 py-14 text-center text-[#FCF9F2] sm:px-12">
           <h2 className="font-arch text-3xl font-black leading-[1.12] tracking-[-0.02em] sm:text-5xl">
             Ready to convert at{' '}
             <span className="mt-2 block sm:mt-0 sm:inline-block">
@@ -46,7 +46,7 @@ export default function Footer() {
             />
             <button
               type="submit"
-              className="cursor-pointer rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-3px_3px_0_0_#A76F2E] active:translate-x-0 active:translate-y-0"
+              className="cursor-pointer rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-0.1875rem_0.1875rem_0_0_#A76F2E] active:translate-x-0 active:translate-y-0"
             >
               Get started
             </button>
@@ -54,16 +54,24 @@ export default function Footer() {
 
           {submitted && (
             <p className="mt-3 text-xs font-semibold text-[#CFB37F]">
-              Request received. Check your inbox for Cheetah Checkout sandbox access.
+              Request received. Check your inbox for CheetahCheckout sandbox access.
             </p>
           )}
         </div>
       </section>
 
-      <footer className="rounded-t-[40px] bg-[#CFB37F] px-6 pt-16 pb-10 text-[#2B1600] shadow-[0_-20px_50px_-14px_rgba(43,22,0,0.16)]">
+      <footer className="bg-[#CFB37F] px-6 pt-16 pb-12 text-[#2B1600]">
         <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 md:grid-cols-4">
           <div>
-            <p className="font-arch text-xl font-black">Cheetah Checkout</p>
+            <div className="pb-1 text-2xl sm:text-[1.625rem] leading-none">
+              <ArchedExtrudedText
+                text="CheetahCheckout"
+                arch={false}
+                small
+                fontClass="font-script"
+                className="!justify-start"
+              />
+            </div>
             <p className="mt-2 text-sm text-[#2B1600]/80">
               Sub-second 1-click checkout engineered for D2C brands and enterprise commerce.
             </p>
@@ -110,11 +118,17 @@ export default function Footer() {
         </div>
 
         <div className="mx-auto mt-14 max-w-6xl overflow-hidden border-t border-[#2B1600]/15 pt-8 text-center">
-          <div className="pb-4 text-4xl sm:text-7xl lg:text-8xl leading-none">
-            <ArchedExtrudedText text="Cheetah Checkout" arch={false} wrap />
+          <div className="pb-4 text-4xl sm:text-6xl lg:text-7xl leading-none">
+            <ArchedExtrudedText
+              text="CheetahCheckout"
+              arch={false}
+              wrap
+              fontClass="font-script"
+              sweepOnView
+            />
           </div>
           <p className="mt-4 text-xs font-medium text-[#2B1600]/75">
-            &copy; 2026 Cheetah Checkout. All rights reserved.
+            &copy; 2026 CheetahCheckout. All rights reserved.
           </p>
         </div>
       </footer>

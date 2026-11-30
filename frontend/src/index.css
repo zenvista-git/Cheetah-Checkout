@@ -8,6 +8,7 @@
   --color-cream: #F3ECE0;
 
   --font-arch: "Fraunces", Georgia, serif;
+  --font-script: "Lobster", cursive;
   --font-display: "Archivo", system-ui, sans-serif;
   --font-sans: "DM Sans", system-ui, sans-serif;
   --font-mono: "Roboto Mono", monospace;
@@ -43,20 +44,25 @@ body {
   font-variation-settings: "SOFT" 65, "WONK" 1;
 }
 
+/* Signature cursive script font for CheetahCheckout brand wordmark */
+.font-script {
+  font-family: var(--font-script);
+}
+
 /* Crisp multi-layer vector-style text stroke utility */
 .extrude-layer {
   paint-order: stroke fill;
-  -webkit-text-stroke: 3px #2B1600;
+  -webkit-text-stroke: 0.1875rem #2B1600;
 }
 
 .extrude-layer-md {
   paint-order: stroke fill;
-  -webkit-text-stroke: 2.3px #2B1600;
+  -webkit-text-stroke: 0.14375rem #2B1600;
 }
 
 .extrude-layer-sm {
   paint-order: stroke fill;
-  -webkit-text-stroke: 1.8px #2B1600;
+  -webkit-text-stroke: 0.1375rem #2B1600;
 }
 
 /* Smooth CSS Rotating Conic Sheen Border for Input Pill */
@@ -92,7 +98,7 @@ body {
     background-color 0.35s ease,
     border-color 0.35s ease;
 }
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   .flex-accordion-card:hover {
     flex: 1.68 1 0%;
   }
@@ -126,15 +132,8 @@ body {
   animation-play-state: paused;
 }
 
-/* Scroll Reveal */
+/* Scroll Reveal with safe opacity */
 .rv-up {
-  opacity: 0;
-  transform: translateY(20px);
-  transition:
-    opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.rv-up.in-view {
   opacity: 1;
   transform: translateY(0);
 }
@@ -143,11 +142,11 @@ body {
 @keyframes bubblePopIn {
   0% {
     opacity: 0;
-    transform: translateY(28px) scale(0.28);
+    transform: translateY(1.75rem) scale(0.28);
   }
   65% {
     opacity: 1;
-    transform: translateY(-8px) scale(1.18);
+    transform: translateY(-0.5rem) scale(1.18);
   }
   100% {
     opacity: 1;
@@ -158,11 +157,11 @@ body {
 @keyframes windowBubbleIn {
   0% {
     opacity: 0;
-    transform: translateY(30px) scale(0.82);
+    transform: translateY(1.875rem) scale(0.82);
   }
   68% {
     opacity: 1;
-    transform: translateY(-5px) scale(1.035);
+    transform: translateY(-0.3125rem) scale(1.035);
   }
   100% {
     opacity: 1;

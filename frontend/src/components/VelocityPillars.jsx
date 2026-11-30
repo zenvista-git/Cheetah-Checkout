@@ -16,7 +16,7 @@ const PILLARS = [
               <Zap className="h-3.5 w-3.5 text-[#A76F2E]" />
               +91 98110 •••••
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[0.6875rem] font-semibold text-emerald-700">
               <Check className="h-3 w-3" /> Verified
             </span>
           </div>
@@ -41,7 +41,7 @@ const PILLARS = [
               <ShieldCheck className="h-4 w-4" />
               Order #8492
             </span>
-            <span className="rounded-full bg-[#CFB37F] px-2.5 py-0.5 text-[11px] font-bold text-[#2B1600]">
+            <span className="rounded-full bg-[#CFB37F] px-2.5 py-0.5 text-[0.6875rem] font-bold text-[#2B1600]">
               COD Guard
             </span>
           </div>
@@ -67,7 +67,7 @@ const PILLARS = [
               <Palette className="h-3.5 w-3.5 text-[#A76F2E]" />
               Theme Swatches
             </span>
-            <span className="font-mono text-[11px] text-[#A76F2E]">+30% AOV</span>
+            <span className="font-mono text-[0.6875rem] text-[#A76F2E]">+30% AOV</span>
           </div>
           <div className="mt-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -75,7 +75,7 @@ const PILLARS = [
               <span className="h-5 w-5 rounded-full bg-[#A76F2E]" />
               <span className="h-5 w-5 rounded-full bg-[#CFB37F]" />
             </div>
-            <span className="rounded-full bg-[#2B1600] px-2.5 py-1 text-[11px] font-semibold text-[#FCF9F2]">
+            <span className="rounded-full bg-[#2B1600] px-2.5 py-1 text-[0.6875rem] font-semibold text-[#FCF9F2]">
               Apply
             </span>
           </div>
@@ -87,9 +87,9 @@ const PILLARS = [
 
 export default function VelocityPillars() {
   return (
-    <section id="pillars" className="bg-white px-6 py-24">
+    <section id="pillars" className="bg-white px-6 pt-6 sm:pt-8 pb-14 sm:pb-18">
       <div className="mx-auto max-w-6xl">
-        <div className="rv-up max-w-3xl">
+        <div className="max-w-3xl">
           <h2 className="pb-2 text-4xl leading-[1.06] sm:text-6xl">
             <ArchedExtrudedText
               text="Tools built to keep checkout moving."
@@ -102,16 +102,16 @@ export default function VelocityPillars() {
           </h2>
         </div>
 
-        <div className="mt-12 flex flex-col gap-5 md:flex-row">
+        <div className="mt-8 sm:mt-10 flex flex-col gap-5 md:flex-row">
           {PILLARS.map((card) => (
             <article
               key={card.title}
-              className="group flex-accordion-card flex flex-col justify-between rounded-[28px] bg-[#F3ECE0] p-6 hover:bg-[#FAF8F4] hover:ring-1 hover:ring-[#CFB37F]/70"
+              className="group flex-accordion-card flex flex-col justify-between rounded-[1.75rem] bg-[#F3ECE0] p-6 hover:bg-[#FAF8F4] hover:ring-1 hover:ring-[#CFB37F]/70"
             >
               <div>
                 <div className="overflow-hidden rounded-2xl">{card.visual}</div>
                 <p className="mt-6 text-base font-medium leading-tight text-[#A76F2E]">{card.eyebrow}</p>
-                <h3 className="mt-1 font-arch text-3xl font-black leading-[1.06] tracking-[-0.02em] text-[#2B1600] lg:text-[36px]">
+                <h3 className="mt-1 font-arch text-3xl font-black leading-[1.06] tracking-[-0.02em] text-[#2B1600] lg:text-[2.25rem]">
                   {card.title}
                 </h3>
                 <p className="mt-3 text-base leading-[1.32] text-[#2B1600]/80">{card.description}</p>
@@ -120,7 +120,7 @@ export default function VelocityPillars() {
               <div className="mt-8">
                 <a
                   href="#demo-cta"
-                  className="inline-flex items-center gap-2 rounded-full bg-[#2B1600] px-5 py-2.5 text-sm font-semibold text-[#FCF9F2] transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:shadow-[-3px_3px_0_0_#A76F2E] group-active:translate-x-0 group-active:translate-y-0"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#2B1600] px-5 py-2.5 text-sm font-semibold text-[#FCF9F2] transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#A76F2E] group-active:translate-x-0 group-active:translate-y-0"
                 >
                   <span>{card.cta}</span>
                   <ArrowRight className="h-4 w-4" />

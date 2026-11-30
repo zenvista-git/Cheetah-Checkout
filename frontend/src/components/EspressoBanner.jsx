@@ -6,10 +6,10 @@ export default function EspressoBanner() {
   const [mode, setMode] = useState('cheetah');
 
   return (
-    <section className="relative rounded-t-[40px] bg-[#2B1600] px-6 py-24 pb-32 text-[#FCF9F2] shadow-[0_-22px_55px_-14px_rgba(43,22,0,0.22)]">
+    <section className="relative bg-[#2B1600] px-6 py-24 sm:py-28 text-[#FCF9F2]">
       <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-12">
         <div className="rv-up lg:col-span-7">
-          <h2 className="font-arch text-4xl font-black leading-[1.04] tracking-[-0.02em] sm:text-6xl lg:text-[62px]">
+          <h2 className="font-arch text-4xl font-black leading-[1.04] tracking-[-0.02em] sm:text-6xl lg:text-[3.875rem]">
             Checkout speed that makes you{' '}
             <span className="mt-2 block">
               <ArchedExtrudedText
@@ -28,7 +28,7 @@ export default function EspressoBanner() {
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <a
               href="#demo-cta"
-              className="inline-flex items-center gap-2 rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-3px_3px_0_0_#A76F2E] active:translate-x-0 active:translate-y-0"
+              className="inline-flex items-center gap-2 rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-0.1875rem_0.1875rem_0_0_#A76F2E] active:translate-x-0 active:translate-y-0"
             >
               <Zap className="h-4 w-4 fill-current" />
               <span>Book a walkthrough</span>
@@ -44,7 +44,7 @@ export default function EspressoBanner() {
 
         {/* Interactive Flow Comparison Card (Before vs With Cheetah) */}
         <div className="rv-up lg:col-span-5" style={{ transitionDelay: '100ms' }}>
-          <div className="rounded-[28px] border border-[#CFB37F]/30 bg-[#1D0F00] p-6">
+          <div className="rounded-[1.75rem] border border-[#CFB37F]/30 bg-[#1D0F00] p-6">
             <div className="grid grid-cols-2 rounded-xl bg-white/8 p-1 text-xs font-semibold">
               <button
                 type="button"

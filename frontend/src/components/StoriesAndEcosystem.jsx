@@ -40,11 +40,11 @@ const INTEGRATIONS = [
 
 const FAQS = [
   {
-    q: 'Is Cheetah Checkout a payment gateway?',
-    a: 'No—Cheetah Checkout is a high-speed 1-click checkout experience layer that connects directly to your existing gateways (Razorpay, Cashfree, PhonePe, Paytm, Stripe) with zero lock-in.',
+    q: 'Is CheetahCheckout a payment gateway?',
+    a: 'No—CheetahCheckout is a high-speed 1-click checkout experience layer that connects directly to your existing gateways (Razorpay, Cashfree, PhonePe, Paytm, Stripe) with zero lock-in.',
   },
   {
-    q: 'How does Cheetah Checkout reduce COD RTO?',
+    q: 'How does CheetahCheckout reduce COD RTO?',
     a: 'Our risk engine evaluates historical shopper behavior, pin-code return patterns, and phone trust signals in real time—automatically disabling COD or triggering a partial prepaid token for high-risk carts.',
   },
   {
@@ -56,10 +56,10 @@ const FAQS = [
 export default function StoriesAndEcosystem() {
   return (
     <>
-      {/* Stacked White Curtain Sheet over EspressoBanner */}
+      {/* Customer Case Studies */}
       <section
         id="stories"
-        className="relative z-10 -mt-10 rounded-t-[40px] bg-white px-6 py-24 shadow-[0_-22px_55px_-14px_rgba(29,15,0,0.28)]"
+        className="relative bg-white px-6 py-24 sm:py-28"
       >
         <div className="mx-auto max-w-6xl">
           <div className="rv-up flex flex-wrap items-end justify-between gap-4">
@@ -83,10 +83,10 @@ export default function StoriesAndEcosystem() {
               <a
                 key={story.title}
                 href="#demo-cta"
-                className="rv-up group block rounded-[26px] bg-[#CFB37F] p-[1.5px]"
+                className="rv-up group block rounded-[1.625rem] bg-[#CFB37F] p-[0.09375rem]"
                 style={{ transitionDelay: `${i * 70}ms` }}
               >
-                <div className="h-full rounded-[24.5px] bg-[#F3ECE0] p-6 transition-all duration-200 ease-out group-hover:translate-x-1 group-hover:-translate-y-1 group-hover:bg-[#FAF8F4] group-active:translate-x-0 group-active:translate-y-0 group-active:bg-[#CFB37F]/45">
+                <div className="h-full rounded-[1.53125rem] bg-[#F3ECE0] p-6 transition-all duration-200 ease-out group-hover:translate-x-1 group-hover:-translate-y-1 group-hover:bg-[#FAF8F4] group-active:translate-x-0 group-active:translate-y-0 group-active:bg-[#CFB37F]/45">
                   <span className="text-xs font-semibold text-[#A76F2E]">{story.sector}</span>
                   <div className="mt-4 text-3xl sm:text-4xl leading-none">
                     <ArchedExtrudedText text={story.stat} arch={false} small />
@@ -105,7 +105,7 @@ export default function StoriesAndEcosystem() {
       {/* Integrations & FAQ */}
       <section
         id="ecosystem"
-        className="relative z-10 rounded-t-[40px] bg-[#F3ECE0] px-6 py-20"
+        className="relative bg-[#F3ECE0] px-6 py-20 sm:py-24"
       >
         <div className="mx-auto max-w-6xl">
           <div className="text-center">
@@ -124,7 +124,7 @@ export default function StoriesAndEcosystem() {
             {INTEGRATIONS.map((name) => (
               <span
                 key={name}
-                className="rounded-xl border border-[#2B1600]/10 bg-white px-5 py-3 text-sm font-semibold text-[#2B1600] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[-2px_2px_0_0_#CFB37F]"
+                className="rounded-xl border border-[#2B1600]/10 bg-white px-5 py-3 text-sm font-semibold text-[#2B1600] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[-0.125rem_0.125rem_0_0_#CFB37F]"
               >
                 {name}
               </span>

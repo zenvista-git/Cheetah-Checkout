@@ -138,7 +138,7 @@ export default function HeroSection() {
             : Math.round(4 + (sin + 1) * 14);
 
         node.style.zIndex = String(zIndex);
-        node.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0px) rotateY(${rotY.toFixed(1)}deg) scale(${depthScale.toFixed(3)})`;
+        node.style.transform = `translate(-50%, -50%) translate3d(${(x / 16).toFixed(3)}rem, ${(y / 16).toFixed(3)}rem, 0rem) rotateY(${rotY.toFixed(1)}deg) scale(${depthScale.toFixed(3)})`;
       });
 
       rafId = requestAnimationFrame(tickOrbit);
@@ -181,7 +181,7 @@ export default function HeroSection() {
         <div ref={stageRef} className="relative h-full w-full origin-center will-change-transform">
           {/* Soft studio radial bloom behind the centerpiece phone */}
           <div
-            className="pointer-events-none absolute left-1/2 top-[55%] h-[560px] w-[820px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 blur-[110px]"
+            className="pointer-events-none absolute left-1/2 top-[55%] h-[35rem] w-[51.25rem] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 blur-[6.875rem]"
             style={{
               background:
                 'radial-gradient(circle, rgba(207,179,127,0.34) 0%, rgba(167,111,46,0.12) 48%, transparent 75%)',
@@ -196,7 +196,7 @@ export default function HeroSection() {
             ref={copyRef}
             className="relative z-20 mx-auto max-w-5xl px-4 pt-20 text-center sm:pt-24 will-change-transform"
           >
-            <h1 className="pb-10 sm:pb-11 text-[24px] sm:text-[48px] lg:text-[62px] leading-[1.05]">
+            <h1 className="pb-10 sm:pb-11 text-[1.5rem] sm:text-[3rem] lg:text-[3.875rem] leading-[1.05]">
               <ArchedExtrudedText
                 text="Sell at Cheetah Speed"
                 introOnMount
@@ -206,7 +206,7 @@ export default function HeroSection() {
             </h1>
 
             <p
-              className="hero-bubble-in mx-auto mt-2 max-w-[540px] text-sm font-medium leading-[1.35] text-[#2B1600]/80 sm:text-lg"
+              className="hero-bubble-in mx-auto mt-2 max-w-[33.75rem] text-sm font-medium leading-[1.35] text-[#2B1600]/80 sm:text-lg"
               style={{ animationDelay: '580ms' }}
             >
               Increase prepaid orders by <strong className="font-bold text-[#2B1600]">40%</strong>, cut RTO by{' '}
@@ -220,7 +220,7 @@ export default function HeroSection() {
               className="hero-bubble-in mx-auto mt-5 max-w-md"
               style={{ animationDelay: '700ms' }}
             >
-              <div className="input-beam-wrap rounded-full p-[1.5px] shadow-[0_14px_34px_-10px_rgba(43,22,0,0.14)]">
+              <div className="input-beam-wrap rounded-full p-[0.09375rem] shadow-[0_0.875rem_2.125rem_-0.625rem_rgba(43,22,0,0.14)]">
                 <div className="flex items-center gap-2 rounded-full bg-white py-1.5 pl-4 pr-1.5">
                   <span className="font-mono text-sm font-semibold text-[#A76F2E]">+91</span>
                   <input
@@ -234,7 +234,7 @@ export default function HeroSection() {
                   />
                   <button
                     type="submit"
-                    className="shrink-0 cursor-pointer rounded-full bg-[#2B1600] px-5 py-2.5 text-xs font-semibold text-[#FCF9F2] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-2px_2px_0_0_#CFB37F] active:translate-x-0 active:translate-y-0"
+                    className="shrink-0 cursor-pointer rounded-full bg-[#2B1600] px-5 py-2.5 text-xs font-semibold text-[#FCF9F2] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-0.125rem_0.125rem_0_0_#CFB37F] active:translate-x-0 active:translate-y-0"
                   >
                     Continue
                   </button>
@@ -245,7 +245,7 @@ export default function HeroSection() {
                 <p className="mt-2 text-xs font-semibold text-[#A76F2E]">{notice}</p>
               ) : (
                 <p
-                  className="hero-bubble-in mt-2 text-[11px] sm:text-xs text-[#2B1600]/50"
+                  className="hero-bubble-in mt-2 text-[0.6875rem] sm:text-xs text-[#2B1600]/50"
                   style={{ animationDelay: '780ms' }}
                 >
                   By continuing you agree to our Terms &amp; Conditions and Privacy Policy.
@@ -255,10 +255,10 @@ export default function HeroSection() {
           </div>
 
           {/* 3D ORBIT STAGE + SCALING USER SMARTPHONE ASSET */}
-          <div className="pointer-events-none absolute inset-0" style={{ perspective: '1300px' }}>
+          <div className="pointer-events-none absolute inset-0" style={{ perspective: '81.25rem' }}>
             <div
               ref={phoneRef}
-              className="pointer-events-auto absolute left-1/2 w-[280px] sm:w-[400px] origin-top will-change-transform"
+              className="pointer-events-auto absolute left-1/2 w-[17.5rem] sm:w-[25rem] origin-top will-change-transform"
               style={{ zIndex: 20, top: '46vh', transform: 'translate(-50%, 0) scale(1.04)' }}
             >
               <div className="hero-bubble-in" style={{ animationDelay: '840ms' }}>
@@ -271,8 +271,8 @@ export default function HeroSection() {
                       window.dispatchEvent(new Event('resize'));
                     }
                   }}
-                  alt="Cheetah Checkout 1-Click Smartphone Experience"
-                  className="block h-auto w-full select-none drop-shadow-[0_28px_52px_rgba(43,22,0,0.20)]"
+                  alt="CheetahCheckout 1-Click Smartphone Experience"
+                  className="block h-auto w-full select-none drop-shadow-[0_1.75rem_3.25rem_rgba(43,22,0,0.20)]"
                   draggable="false"
                 />
               </div>
@@ -290,12 +290,12 @@ export default function HeroSection() {
                 onMouseLeave={() => {
                   pausedRef.current = false;
                 }}
-                className="group pointer-events-none absolute left-1/2 top-[55%] sm:top-[56%] w-[104px] sm:w-[154px] opacity-0 transition-opacity duration-300 will-change-transform"
+                className="group pointer-events-none absolute left-1/2 top-[55%] sm:top-[56%] w-[6.5rem] sm:w-[9.625rem] opacity-0 transition-opacity duration-300 will-change-transform"
               >
                 <img
                   src={card.src}
                   alt={card.alt}
-                  className="block h-auto w-full rounded-[12px] sm:rounded-[15px] select-none shadow-[0_20px_42px_-12px_rgba(43,22,0,0.22)] transition-transform duration-300 group-hover:scale-105"
+                  className="block h-auto w-full rounded-[0.75rem] sm:rounded-[0.9375rem] select-none shadow-[0_1.25rem_2.625rem_-0.75rem_rgba(43,22,0,0.22)] transition-transform duration-300 group-hover:scale-105"
                   draggable="false"
                 />
               </div>

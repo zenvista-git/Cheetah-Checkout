@@ -20,12 +20,12 @@ const KPIS = [
 
 export default function MetricsAndBrands() {
   return (
-    <section className="rounded-t-[36px] sm:rounded-t-[44px] bg-white pt-14 pb-20">
+    <section className="rounded-t-[1.75rem] sm:rounded-t-[2.25rem] lg:rounded-t-[2.5rem] bg-white pt-10 sm:pt-12 pb-10 sm:pb-12">
       <p className="px-6 text-center text-sm font-medium text-[#2B1600]/65">
         Powering high-velocity D2C checkouts across 20,000+ storefronts
       </p>
 
-      <div className="relative mt-7 overflow-hidden">
+      <div className="relative mt-5 sm:mt-6 overflow-hidden">
         <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-24 bg-gradient-to-r from-white to-transparent" />
         <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-white to-transparent" />
 
@@ -38,12 +38,11 @@ export default function MetricsAndBrands() {
         </div>
       </div>
 
-      <div className="mx-auto mt-14 grid max-w-6xl grid-cols-2 gap-4 px-6 lg:grid-cols-4">
-        {KPIS.map((item, idx) => (
+      <div className="mx-auto mt-8 sm:mt-10 grid max-w-6xl grid-cols-2 gap-4 px-6 lg:grid-cols-4">
+        {KPIS.map((item) => (
           <div
             key={item.label}
-            className="rv-up rounded-[24px] bg-[#F3ECE0]/70 p-6 transition-colors duration-200 hover:bg-[#F3ECE0]"
-            style={{ transitionDelay: `${idx * 65}ms` }}
+            className="rounded-[1.5rem] bg-[#F3ECE0]/70 p-6 transition-all duration-200 hover:bg-[#F3ECE0] hover:-translate-y-0.5"
           >
             <div className="pb-1 text-3xl sm:text-4xl leading-none">
               <ArchedExtrudedText text={item.metric} arch={false} small />

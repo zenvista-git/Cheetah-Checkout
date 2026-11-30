@@ -24,56 +24,69 @@ export default function Navbar() {
           isFloating ? 'pt-2.5' : 'pt-4'
         }`}
       >
-        {/* Top-Left Optimizely-style 3D Extruded Wordmark */}
+        {/* Top-Left Bold 3D Cursive Brand Wordmark with Bubble Effect */}
         <a
           href="#overview"
-          className={`group inline-flex items-baseline gap-2 rounded-2xl px-3.5 pt-1.5 pb-2.5 transition-all duration-200 hover:-translate-y-0.5 ${
+          className={`group inline-flex items-center rounded-2xl px-3 pt-1.5 pb-2.5 transition-all duration-200 hover:-translate-y-0.5 ${
             isFloating
-              ? 'border border-[#2B1600]/10 bg-white/85 backdrop-blur-xl shadow-[0_8px_24px_-8px_rgba(43,22,0,0.1)]'
+              ? 'border border-[#2B1600]/10 bg-white/85 backdrop-blur-xl shadow-[0_0.5rem_1.5rem_-0.5rem_rgba(43,22,0,0.1)]'
               : ''
           }`}
         >
           <ArchedExtrudedText
-            text="Cheetah"
+            text="CheetahCheckout"
             arch={false}
             small
-            className="text-[26px] sm:text-[30px] leading-none"
+            fontClass="font-script"
+            introOnMount
+            sweepOnView
+            idleRepeatMs={8000}
+            className="text-[1.375rem] sm:text-[1.8125rem] leading-none"
           />
-          <span className="font-display text-xs font-extrabold uppercase tracking-wider text-[#A76F2E]">
-            Checkout
-          </span>
         </a>
 
         {/* Right Floating Frosted Pill Bar (Optimizely Layout) */}
         <div
           className={`flex items-center gap-1 rounded-2xl border p-1.5 backdrop-blur-xl transition-all duration-300 ${
             isFloating
-              ? 'border-[#2B1600]/12 bg-white/90 shadow-[0_10px_30px_-8px_rgba(43,22,0,0.12)]'
-              : 'border-[#2B1600]/8 bg-white/75 shadow-[0_6px_24px_-8px_rgba(43,22,0,0.08)]'
+              ? 'border-[#2B1600]/12 bg-white/90 shadow-[0_0.625rem_1.875rem_-0.5rem_rgba(43,22,0,0.12)]'
+              : 'border-[#2B1600]/8 bg-white/75 shadow-[0_0.375rem_1.5rem_-0.5rem_rgba(43,22,0,0.08)]'
           }`}
         >
           <nav className="hidden items-center gap-0.5 text-sm font-medium text-[#2B1600] md:flex">
             <a
               href="#overview"
-              className="rounded-xl px-3.5 py-2 transition-colors hover:bg-white"
+              className="rounded-xl px-3 py-2 transition-colors hover:bg-white"
             >
               Checkout
             </a>
             <a
+              href="#shopify-setup"
+              className="rounded-xl px-3 py-2 transition-colors hover:bg-white"
+            >
+              Shopify 2-Min
+            </a>
+            <a
               href="#pillars"
-              className="rounded-xl px-3.5 py-2 transition-colors hover:bg-white"
+              className="rounded-xl px-3 py-2 transition-colors hover:bg-white"
             >
               Platform
             </a>
             <a
+              href="#pricing"
+              className="rounded-xl px-3 py-2 transition-colors hover:bg-white"
+            >
+              Pricing
+            </a>
+            <a
               href="#stories"
-              className="rounded-xl px-3.5 py-2 transition-colors hover:bg-white"
+              className="rounded-xl px-3 py-2 transition-colors hover:bg-white"
             >
               Customers
             </a>
             <a
               href="#ecosystem"
-              className="rounded-xl px-3.5 py-2 transition-colors hover:bg-white"
+              className="rounded-xl px-3 py-2 transition-colors hover:bg-white"
             >
               Integrations
             </a>
@@ -81,7 +94,7 @@ export default function Navbar() {
 
           <a
             href="#demo-cta"
-            className="rounded-xl bg-[#CFB37F] px-4 py-2 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#DFC491] hover:shadow-[-2px_2px_0_0_#2B1600] active:translate-x-0 active:translate-y-0"
+            className="rounded-xl bg-[#CFB37F] px-4 py-2 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#DFC491] hover:shadow-[-0.125rem_0.125rem_0_0_#2B1600] active:translate-x-0 active:translate-y-0"
           >
             Get started
           </a>

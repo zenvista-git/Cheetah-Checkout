@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Renders arched or flat multi-layer stepped 3D extruded typography
- * in Cheetah Checkout's #CFB37F / #A76F2E / #2B1600 palette with an
+ * in CheetahCheckout's #CFB37F / #A76F2E / #2B1600 palette with an
  * elastic magnetic ripple effect on hover and optional load/scroll/idle sweeps.
  */
 export default function ArchedExtrudedText({
@@ -11,6 +11,7 @@ export default function ArchedExtrudedText({
   wrap = false,
   align = 'center',
   className = '',
+  fontClass = 'font-arch',
   small = false,
   medium = false,
   introOnMount = false,
@@ -239,6 +240,7 @@ export default function ArchedExtrudedText({
     }
 
     const isHot = activeIdx === idx;
+    const isScript = fontClass === 'font-script';
 
     return (
       <span
@@ -249,9 +251,11 @@ export default function ArchedExtrudedText({
           setAutoIdx(null);
           setHoveredIdx(idx);
         }}
-        className="font-arch relative inline-block cursor-pointer font-black tracking-[-0.03em]"
+        className={`${fontClass} relative inline-block cursor-pointer ${
+          isScript ? 'font-normal tracking-[-0.015em]' : 'font-black tracking-[-0.03em]'
+        }`}
         style={{
-          transform: `translateY(${(baseDrop + hoverLift).toFixed(1)}px) rotate(${baseRotate.toFixed(2)}deg) scale(${hoverScale}) scaleX(0.88)`,
+          transform: `translateY(${((baseDrop + hoverLift) / 16).toFixed(3)}rem) rotate(${baseRotate.toFixed(2)}deg) scale(${hoverScale}) scaleX(${isScript ? 1 : 0.88})`,
           transition: 'transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1)',
           zIndex: isHot ? 20 : 1,
         }}
@@ -274,7 +278,7 @@ export default function ArchedExtrudedText({
           <span
             aria-hidden="true"
             className={`${strokeClass} pointer-events-none absolute inset-0 text-[#2B1600]`}
-            style={{ transform: `translate(-1.5px, ${stepOffset[2]}px)` }}
+            style={{ transform: `translate(-0.09375rem, ${(stepOffset[2] / 16).toFixed(3)}rem)` }}
           >
             {ch}
           </span>
@@ -282,7 +286,7 @@ export default function ArchedExtrudedText({
           <span
             aria-hidden="true"
             className={`${strokeClass} pointer-events-none absolute inset-0 text-[#7A4B18]`}
-            style={{ transform: `translate(-1px, ${stepOffset[1]}px)` }}
+            style={{ transform: `translate(-0.0625rem, ${(stepOffset[1] / 16).toFixed(3)}rem)` }}
           >
             {ch}
           </span>
@@ -290,7 +294,7 @@ export default function ArchedExtrudedText({
           <span
             aria-hidden="true"
             className={`${strokeClass} pointer-events-none absolute inset-0 text-[#A76F2E]`}
-            style={{ transform: `translate(-0.5px, ${stepOffset[0]}px)` }}
+            style={{ transform: `translate(-0.03125rem, ${(stepOffset[0] / 16).toFixed(3)}rem)` }}
           >
             {ch}
           </span>
@@ -299,7 +303,7 @@ export default function ArchedExtrudedText({
             className={`${strokeClass} relative block transition-all duration-200`}
             style={{
               color: isHot ? '#FFE7B5' : '#DFC289',
-              transform: `translateY(${frontLift}px)`,
+              transform: `translateY(${(frontLift / 16).toFixed(3)}rem)`,
             }}
           >
             {ch}
