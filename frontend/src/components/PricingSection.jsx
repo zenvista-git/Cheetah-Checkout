@@ -282,14 +282,14 @@ export default function PricingSection() {
                 <div className="mt-8 pt-2">
                   <a
                     href={plan.ctaHref}
-                    className={`inline-flex w-full items-center justify-center gap-2 rounded-full py-3 px-5 text-sm font-semibold transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-active:translate-x-0 group-active:translate-y-0 cursor-pointer ${
+                    className={`inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 px-5 text-sm font-bold transition-all duration-300 group-hover:-translate-y-0.5 group-active:translate-y-0 group-active:scale-95 cursor-pointer ${
                       isBusiness
-                        ? 'bg-[#CFB37F] text-[#2B1600] group-hover:bg-[#DFC491] group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#2B1600]'
-                        : 'bg-[#2B1600] text-[#FCF9F2] group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#A76F2E]'
+                        ? 'bg-[#CFB37F] text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] group-hover:bg-[#2B1600] group-hover:text-[#CFB37F] group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F]'
+                        : 'bg-[#2B1600] text-[#FCF9F2] shadow-[0_0.25rem_0.75rem_rgba(43,22,0,0.15)] group-hover:bg-[#CFB37F] group-hover:text-[#2B1600] group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#2B1600]'
                     }`}
                   >
                     <span>{plan.ctaText}</span>
-                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                    <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1.5" />
                   </a>
                 </div>
               </article>

@@ -94,7 +94,7 @@ export default function Navbar() {
 
           <a
             href="#demo-cta"
-            className="rounded-xl bg-[#CFB37F] px-4 py-2 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#DFC491] hover:shadow-[-0.125rem_0.125rem_0_0_#2B1600] active:translate-x-0 active:translate-y-0"
+            className="relative overflow-hidden rounded-xl bg-[#CFB37F] px-4.5 py-2 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_-0.25rem_rgba(207,179,127,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F,0_0.5rem_1.5rem_-0.25rem_rgba(43,22,0,0.3)] active:translate-y-0 active:scale-95"
           >
             Get started
           </a>

@@ -234,7 +234,7 @@ export default function HeroSection() {
                   />
                   <button
                     type="submit"
-                    className="shrink-0 cursor-pointer rounded-full bg-[#2B1600] px-5 py-2.5 text-xs font-semibold text-[#FCF9F2] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-0.125rem_0.125rem_0_0_#CFB37F] active:translate-x-0 active:translate-y-0"
+                    className="shrink-0 cursor-pointer rounded-full bg-[#CFB37F] px-5.5 py-2.5 text-xs font-bold text-[#2B1600] shadow-[0_0.25rem_0.875rem_rgba(207,179,127,0.4)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95"
                   >
                     Continue
                   </button>

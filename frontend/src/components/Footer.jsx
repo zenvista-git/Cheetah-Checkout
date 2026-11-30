@@ -46,7 +46,7 @@ export default function Footer() {
             />
             <button
               type="submit"
-              className="cursor-pointer rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] transition-all duration-200 hover:translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[-0.1875rem_0.1875rem_0_0_#A76F2E] active:translate-x-0 active:translate-y-0"
+              className="cursor-pointer rounded-full bg-[#CFB37F] px-7 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white hover:text-[#2B1600] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95"
             >
               Get started
             </button>

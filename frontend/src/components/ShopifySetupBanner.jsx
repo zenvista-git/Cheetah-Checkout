@@ -130,11 +130,11 @@ export default function ShopifySetupBanner() {
                   <button
                     type="submit"
                     disabled={connectState === 'checking'}
-                    className="mt-2 sm:mt-0 flex items-center justify-center gap-2 rounded-xl sm:rounded-full bg-[#2B1600] px-6 py-3 text-sm font-bold text-[#CFB37F] shadow-md transition-all duration-200 hover:bg-[#3D2003] hover:shadow-[-0.125rem_0.125rem_0_0_#CFB37F] active:scale-95 disabled:opacity-75 cursor-pointer whitespace-nowrap"
+                    className="mt-2 sm:mt-0 flex items-center justify-center gap-2 rounded-xl sm:rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#2B1600] active:translate-y-0 active:scale-95 disabled:opacity-75 cursor-pointer whitespace-nowrap"
                   >
                     {connectState === 'checking' ? (
                       <>
-                        <svg className="animate-spin h-4 w-4 text-[#CFB37F]" viewBox="0 0 24 24" fill="none">
+                        <svg className="animate-spin h-4 w-4 text-[#2B1600] group-hover:text-[#CFB37F]" viewBox="0 0 24 24" fill="none">
                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
                         </svg>
@@ -142,13 +142,13 @@ export default function ShopifySetupBanner() {
                       </>
                     ) : connectState === 'ready' ? (
                       <>
-                        <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                         Store Connected!
                       </>
                     ) : (
                       <>
                         <span>Connect Store</span>
-                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <svg className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                         </svg>
                       </>
@@ -160,13 +160,13 @@ export default function ShopifySetupBanner() {
 
             {/* Quick Demo Store Chips */}
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-[#2B1600]/60">
-              <span>Try test store:</span>
+              <span className="font-medium text-[#2B1600]/70">Try test store:</span>
               {['mamaearth', 'boat-lifestyle', 'blissclub', 'snitch'].map((sample) => (
                 <button
                   key={sample}
                   type="button"
                   onClick={() => handlePreset(sample)}
-                  className="rounded-full border border-[#2B1600]/10 bg-[#FAF8F4] px-2.5 py-0.5 font-mono text-[0.6875rem] text-[#2B1600]/80 transition-colors hover:border-[#CFB37F] hover:bg-[#CFB37F]/15 cursor-pointer"
+                  className="rounded-full border border-[#2B1600]/15 bg-[#FAF8F4] px-3 py-1 font-mono text-[0.6875rem] font-semibold text-[#2B1600] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2B1600] hover:bg-[#CFB37F] hover:text-[#2B1600] hover:shadow-[-0.125rem_0.125rem_0_0_#2B1600] cursor-pointer"
                 >
                   {sample}
                 </button>
