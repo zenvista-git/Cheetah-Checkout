@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+@theme {
+  --color-champagne: #CFB37F;
+  --color-espresso: #2B1600;
+  --color-bronze: #A76F2E;
+  --color-ivory: #FAF8F4;
+  --color-cream: #F3ECE0;
+
+  --font-arch: "Fraunces", Georgia, serif;
+  --font-display: "Archivo", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "Roboto Mono", monospace;
+}
+
+:root {
+  --cheetah-gold: #CFB37F;
+  --cheetah-dark: #2B1600;
+  --cheetah-bronze: #A76F2E;
+  --cheetah-ivory: #FAF8F4;
+  --cheetah-cream: #F3ECE0;
+}
+
+body {
+  background-color: #FFFFFF;
+  color: var(--cheetah-dark);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+/* Optimizely VC Nudge–inspired condensed heavy display utility */
+.font-display {
+  font-family: var(--font-display);
+  font-stretch: 82%;
+  font-variation-settings: "wdth" 82;
+}
+
+/* Optimizely VC Henrietta–inspired expressive soft serif */
+.font-arch {
+  font-family: var(--font-arch);
+  font-optical-sizing: auto;
+  font-variation-settings: "SOFT" 65, "WONK" 1;
+}
+
+/* Crisp multi-layer vector-style text stroke utility */
+.extrude-layer {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px #2B1600;
+}
+
+.extrude-layer-md {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.3px #2B1600;
+}
+
+.extrude-layer-sm {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 1.8px #2B1600;
+}
+
+/* Smooth CSS Rotating Conic Sheen Border for Input Pill */
+@property --border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes rotateBorder {
+  to {
+    --border-angle: 360deg;
+  }
+}
+
+.input-beam-wrap {
+  background: conic-gradient(
+    from var(--border-angle),
+    rgba(207, 179, 127, 0.35) 0deg,
+    rgba(207, 179, 127, 0.35) 260deg,
+    #A76F2E 310deg,
+    #CFB37F 345deg,
+    rgba(207, 179, 127, 0.35) 360deg
+  );
+  animation: rotateBorder 4s linear infinite;
+}
+
+/* Optimizely Flex-Accordion Card Expansion */
+.flex-accordion-card {
+  flex: 1 1 0%;
+  transition:
+    flex 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.35s ease,
+    border-color 0.35s ease;
+}
+@media (min-width: 768px) {
+  .flex-accordion-card:hover {
+    flex: 1.68 1 0%;
+  }
+}
+
+/* Optimizely Zero-Jitter Bold Hover Links */
+.no-jitter-link {
+  position: relative;
+  display: inline-block;
+}
+.no-jitter-link::before {
+  content: attr(data-text);
+  font-weight: 700;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+  display: block;
+}
+
+/* Infinite Brand Marquee */
+@keyframes marqueeScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.marquee-track {
+  animation: marqueeScroll 26s linear infinite;
+}
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* Scroll Reveal */
+.rv-up {
+  opacity: 0;
+  transform: translateY(20px);
+  transition:
+    opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.rv-up.in-view {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Load Bubble-Pop Entrance for Hero Letters & Window Elements */
+@keyframes bubblePopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.28);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes windowBubbleIn {
+  0% {
+    opacity: 0;
+    transform: translateY(30px) scale(0.82);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(-5px) scale(1.035);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.char-bubble-in {
+  animation: bubblePopIn 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.hero-bubble-in {
+  animation: windowBubbleIn 0.56s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .char-bubble-in,
+  .hero-bubble-in {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
