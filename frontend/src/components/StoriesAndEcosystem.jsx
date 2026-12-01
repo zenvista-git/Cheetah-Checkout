@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 const STORIES = [
   {
@@ -54,6 +56,9 @@ const FAQS = [
 ];
 
 export default function StoriesAndEcosystem() {
+  const { isAuthenticated } = useAuth();
+  const ctaRoute = isAuthenticated ? '/dashboard' : '/signup';
+
   return (
     <>
       {/* Customer Case Studies */}
@@ -80,9 +85,9 @@ export default function StoriesAndEcosystem() {
 
           <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {STORIES.map((story, i) => (
-              <a
+              <Link
                 key={story.title}
-                href="#demo-cta"
+                to={ctaRoute}
                 className="rv-up group block rounded-[1.625rem] bg-[#CFB37F] p-[0.09375rem]"
                 style={{ transitionDelay: `${i * 70}ms` }}
               >
@@ -96,7 +101,7 @@ export default function StoriesAndEcosystem() {
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-[#2B1600]/70">{story.desc}</p>
                 </div>
-              </a>
+              </Link>
             ))}
           </div>
         </div>

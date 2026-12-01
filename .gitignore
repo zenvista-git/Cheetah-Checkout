@@ -20,3 +20,6 @@ backend/dist/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Local fallback auth store
+backend/data/

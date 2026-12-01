@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Sparkles, ShieldCheck, Zap, Building2, Layers } from 'lucide-react';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 export default function PricingSection() {
   const [billingCycle, setBillingCycle] = useState('annual'); // 'monthly' | 'annual'
+  const { isAuthenticated } = useAuth();
 
   const plans = [
     {
@@ -280,8 +283,8 @@ export default function PricingSection() {
 
                 {/* Bottom Neo-Brutalist CTA Button with Offset Shadow */}
                 <div className="mt-8 pt-2">
-                  <a
-                    href={plan.ctaHref}
+                  <Link
+                    to={isAuthenticated ? '/dashboard' : `/signup?plan=${plan.id.toUpperCase()}`}
                     className={`inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 px-5 text-sm font-bold transition-all duration-300 group-hover:-translate-y-0.5 group-active:translate-y-0 group-active:scale-95 cursor-pointer ${
                       isBusiness
                         ? 'bg-[#CFB37F] text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] group-hover:bg-[#2B1600] group-hover:text-[#CFB37F] group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F]'
@@ -290,7 +293,7 @@ export default function PricingSection() {
                   >
                     <span>{plan.ctaText}</span>
                     <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1.5" />
-                  </a>
+                  </Link>
                 </div>
               </article>
             );

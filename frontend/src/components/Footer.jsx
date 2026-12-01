@@ -1,18 +1,24 @@
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 const PLATFORM_LINKS = ['1-Click Checkout', 'RTO Shield', 'AI Upsells'];
 const RESOURCE_LINKS = ['Case Studies', 'Integrations', 'FAQs'];
 
 export default function Footer() {
+  const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const [email, setEmail] = useState('');
-  const [submitted, setSubmitted] = useState(false);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setSubmitted(true);
-    setEmail('');
+    if (isAuthenticated) {
+      navigate('/dashboard');
+      return;
+    }
+    const clean = email.trim();
+    navigate(clean ? `/signup?email=${encodeURIComponent(clean)}` : '/signup');
   };
 
   return (
@@ -38,7 +44,6 @@ export default function Footer() {
           <form onSubmit={handleSubmit} className="mx-auto mt-7 flex max-w-md flex-col gap-3 sm:flex-row">
             <input
               type="email"
-              required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
@@ -46,17 +51,18 @@ export default function Footer() {
             />
             <button
               type="submit"
-              className="cursor-pointer rounded-full bg-[#CFB37F] px-7 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white hover:text-[#2B1600] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95"
+              className="cursor-pointer rounded-full bg-[#CFB37F] px-7 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_rgba(207,179,127,0.45)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white hover:text-[#2B1600] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95 whitespace-nowrap"
             >
               Get started
             </button>
           </form>
 
-          {submitted && (
-            <p className="mt-3 text-xs font-semibold text-[#CFB37F]">
-              Request received. Check your inbox for CheetahCheckout sandbox access.
-            </p>
-          )}
+          <p className="mt-4 text-xs text-[#FCF9F2]/65">
+            Already have an admin account?{' '}
+            <Link to="/login" className="font-bold text-[#CFB37F] hover:underline">
+              Sign in to Dashboard →
+            </Link>
+          </p>
         </div>
       </section>
 

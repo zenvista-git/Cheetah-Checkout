@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 export default function ShopifySetupBanner() {
+  const { isAuthenticated } = useAuth();
   const [storeDomain, setStoreDomain] = useState('');
   const [connectState, setConnectState] = useState('idle'); // 'idle' | 'checking' | 'ready'
   const [activeStep, setActiveStep] = useState(0);
@@ -201,17 +204,25 @@ export default function ShopifySetupBanner() {
                 </div>
 
                 {connectState === 'ready' && (
-                  <div className="mt-3 flex items-center justify-between text-xs text-emerald-900 bg-emerald-100/70 p-2.5 rounded-xl border border-emerald-300/60">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900 bg-emerald-100/70 p-2.5 rounded-xl border border-emerald-300/60">
                     <span className="font-medium">
-                      🎉 <strong>{cleanDomain}.myshopify.com</strong> is configured with CheetahCheckout 1-click modal!
+                      <strong>{cleanDomain}.myshopify.com</strong> is ready for CheetahCheckout 1-click modal!
                     </span>
-                    <button
-                      type="button"
-                      onClick={resetConnect}
-                      className="text-xs font-bold underline hover:text-emerald-950 cursor-pointer ml-2"
-                    >
-                      Reset
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        to={isAuthenticated ? '/dashboard' : `/signup?store=${encodeURIComponent(`${cleanDomain}.myshopify.com`)}`}
+                        className="rounded-full bg-[#2B1600] px-3 py-1 text-[0.6875rem] font-bold text-[#CFB37F] hover:bg-[#CFB37F] hover:text-[#2B1600] transition-colors"
+                      >
+                        Launch in Admin Dashboard →
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={resetConnect}
+                        className="text-xs font-bold underline hover:text-emerald-950 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

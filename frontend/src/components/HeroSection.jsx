@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import ArchedExtrudedText from './ArchedExtrudedText';
 import phoneHeroImg from '../assets/hero/phone-hero.png';
 import orbitAnalytics from '../assets/hero/orbit-01-analytics.png';
@@ -242,7 +243,17 @@ export default function HeroSection() {
               </div>
 
               {notice ? (
-                <p className="mt-2 text-xs font-semibold text-[#A76F2E]">{notice}</p>
+                <p className="mt-2 text-xs font-semibold text-[#A76F2E]">
+                  {notice}{' '}
+                  {mobile.length >= 10 && (
+                    <Link
+                      to={`/signup?phone=${encodeURIComponent(`+91${mobile}`)}`}
+                      className="underline font-bold text-[#2B1600] hover:text-[#A76F2E]"
+                    >
+                      Get started →
+                    </Link>
+                  )}
+                </p>
               ) : (
                 <p
                   className="hero-bubble-in mt-2 text-[0.6875rem] sm:text-xs text-[#2B1600]/50"

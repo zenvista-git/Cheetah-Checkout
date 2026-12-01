@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Check, Clock, Zap } from 'lucide-react';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 export default function EspressoBanner() {
   const [mode, setMode] = useState('cheetah');
+  const { isAuthenticated } = useAuth();
 
   return (
     <section className="relative bg-[#2B1600] px-6 py-24 sm:py-28 text-[#FCF9F2]">
@@ -26,13 +29,13 @@ export default function EspressoBanner() {
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <a
-              href="#demo-cta"
+            <Link
+              to={isAuthenticated ? '/dashboard' : '/signup'}
               className="inline-flex items-center gap-2 rounded-full bg-[#CFB37F] px-6 py-3 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1.25rem_rgba(207,179,127,0.4)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white hover:text-[#2B1600] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95"
             >
               <Zap className="h-4 w-4 fill-current" />
               <span>Book a walkthrough</span>
-            </a>
+            </Link>
             <a
               href="#stories"
               className="rounded-full border-2 border-[#CFB37F]/60 px-6 py-3 text-sm font-bold text-[#FCF9F2] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#CFB37F] hover:text-[#2B1600] hover:border-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#FCF9F2] active:translate-y-0 active:scale-95"

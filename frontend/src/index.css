@@ -177,11 +177,77 @@ body {
   animation: windowBubbleIn 0.56s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
+/* Dashboard Card & Animated Chart Curves */
+@keyframes dashDrawLine {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dashFadeSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(0.625rem);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dash-card-in {
+  animation: dashFadeSlide 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dash-draw-line {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: dashDrawLine 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes dashBarRise {
+  0% {
+    transform: scaleY(0);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes dashClipReveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.dash-bar-rise {
+  transform-origin: bottom;
+  animation: dashBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dash-clip-reveal {
+  animation: dashClipReveal 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .char-bubble-in,
-  .hero-bubble-in {
+  .hero-bubble-in,
+  .dash-card-in,
+  .dash-draw-line,
+  .dash-bar-rise,
+  .dash-clip-reveal {
     animation: none;
     opacity: 1;
     transform: none;
+    stroke-dashoffset: 0;
+    clip-path: none;
   }
 }

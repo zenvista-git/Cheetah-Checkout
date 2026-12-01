@@ -1,5 +1,7 @@
 import { ArrowRight, Check, Palette, ShieldCheck, Zap } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 const PILLARS = [
   {
@@ -86,6 +88,9 @@ const PILLARS = [
 ];
 
 export default function VelocityPillars() {
+  const { isAuthenticated } = useAuth();
+  const targetRoute = isAuthenticated ? '/dashboard' : '/signup';
+
   return (
     <section id="pillars" className="bg-white px-6 pt-6 sm:pt-8 pb-14 sm:pb-18">
       <div className="mx-auto max-w-6xl">
@@ -118,13 +123,13 @@ export default function VelocityPillars() {
               </div>
 
               <div className="mt-8">
-                <a
-                  href="#demo-cta"
+                <Link
+                  to={targetRoute}
                   className="inline-flex items-center gap-2 rounded-full bg-[#2B1600] px-5.5 py-2.5 text-sm font-bold text-[#FCF9F2] shadow-[0_0.25rem_0.75rem_rgba(43,22,0,0.15)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:bg-[#CFB37F] group-hover:text-[#2B1600] group-hover:shadow-[-0.1875rem_0.1875rem_0_0_#2B1600,0_0.5rem_1.25rem_-0.25rem_rgba(207,179,127,0.5)] group-active:translate-y-0 group-active:scale-95"
                 >
                   <span>{card.cta}</span>
                   <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
-                </a>
+                </Link>
               </div>
             </article>
           ))}

@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, LayoutDashboard } from 'lucide-react';
 import ArchedExtrudedText from './ArchedExtrudedText';
+import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
   const [isFloating, setIsFloating] = useState(false);
+  const { isAuthenticated } = useAuth();
 
   useEffect(() => {
     const onScroll = () => setIsFloating(window.scrollY > 40);
@@ -92,12 +96,38 @@ export default function Navbar() {
             </a>
           </nav>
 
-          <a
-            href="#demo-cta"
-            className="relative overflow-hidden rounded-xl bg-[#CFB37F] px-4.5 py-2 text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_-0.25rem_rgba(207,179,127,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F,0_0.5rem_1.5rem_-0.25rem_rgba(43,22,0,0.3)] active:translate-y-0 active:scale-95"
-          >
-            Get started
-          </a>
+          <div className="flex items-center gap-1.5 pl-1">
+            {isAuthenticated ? (
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#CFB37F] px-4 py-2 text-xs sm:text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_-0.25rem_rgba(207,179,127,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] active:translate-y-0 active:scale-95 whitespace-nowrap"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                <span>Dashboard</span>
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#2B1600]/12 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-[#2B1600] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#2B1600] hover:bg-[#FAF8F4] hover:shadow-[-0.125rem_0.125rem_0_0_#CFB37F] active:translate-y-0 active:scale-95 whitespace-nowrap"
+                >
+                  <span>Admin Login</span>
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#2B1600] text-[#CFB37F]">
+                    <ArrowUpRight className="h-3 w-3" />
+                  </span>
+                </Link>
+                <Link
+                  to="/signup"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#CFB37F] px-4 py-2 text-xs sm:text-sm font-bold text-[#2B1600] shadow-[0_0.25rem_1rem_-0.25rem_rgba(207,179,127,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2B1600] hover:text-[#CFB37F] hover:shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F,0_0.5rem_1.5rem_-0.25rem_rgba(43,22,0,0.3)] active:translate-y-0 active:scale-95 whitespace-nowrap"
+                >
+                  <span>Get started</span>
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#2B1600] text-[#CFB37F]">
+                    <ArrowUpRight className="h-3 w-3" />
+                  </span>
+                </Link>
+              </>
+            )}
+          </div>
         </div>
       </header>
     </div>
