@@ -5,6 +5,9 @@ import morgan from 'morgan';
 import dotenv from 'dotenv';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
+import ordersRoutes from './routes/orders.js';
+import storesRoutes from './routes/stores.js';
+import couponsRoutes from './routes/coupons.js';
 
 dotenv.config();
 
@@ -41,6 +44,9 @@ app.get('/', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/orders', ordersRoutes);
+app.use('/api/stores', storesRoutes);
+app.use('/api/coupons', couponsRoutes);
 
 app.listen(PORT, () => {
   console.log(`CheetahCheckout Backend running on http://localhost:${PORT}`);

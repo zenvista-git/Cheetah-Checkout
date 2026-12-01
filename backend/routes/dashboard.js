@@ -1,11 +1,6 @@
 import express from 'express';
 import { requireAuth } from '../middleware/authMiddleware.js';
-import { upsertUser, sanitizeUser } from '../services/userStore.js';
-import { supabase, isSupabaseConfigured } from '../config/supabase.js';
-import {
-  createLiveCheckoutOrder,
-  getDashboardOverviewFrom4NF,
-} from '../services/dashboardService.js';
+import { getDashboardOverviewFrom4NF } from '../services/dashboardService.js';
 
 const router = express.Router();
 
@@ -98,7 +93,6 @@ router.get('/overview', requireAuth, async (req, res) => {
     console.warn('[dashboard/overview] 4NF query fallback:', err.message);
   }
 
-  // Fallback until backend/supabase_4nf_dashboard.sql has been executed in Supabase
   const preset = FALLBACK_PRESETS[rangeKey];
   const storeName = req.user.store_domain || `${req.user.name || 'Merchant'} Store`;
 
@@ -116,8 +110,9 @@ router.get('/overview', requireAuth, async (req, res) => {
       avgCheckoutLatency: '0.18s',
       analytics: preset,
       recentOrders: [
-        { id: '#CC-9482', customer: 'Ananya Sharma', phone: '+91 98110 •••42', method: 'UPI Intent (PhonePe)', amount: '₹2,499', status: 'Settled', latency: '0.16s', date: '01 Dec, 10:42 AM' },
-        { id: '#CC-9481', customer: 'Rohan Malhotra', phone: '+91 98201 •••18', method: 'Saved Card + 1-Tap', amount: '₹4,150', status: 'Settled', latency: '0.19s', date: '01 Dec, 09:15 AM' },
+        { id: '#4390', orderNumber: '#4390', customer: 'Aadil Malik', email: 'aadil006@icloud.com', phone: '+91 8899707008', method: 'UPI Intent (PhonePe)', paymentMode: 'UPI', amount: '₹943.40', rawAmount: 943.4, status: 'Paid', fulfillmentStatus: 'Unfulfilled', latency: '0.16s', date: 'Dec 1 2026, 06:39 AM' },
+        { id: '#4389', orderNumber: '#4389', customer: 'Manoj Tiwari', email: 'tiwarim077@gmail.com', phone: '+91 8794880470', method: 'UPI Intent (GPay)', paymentMode: 'UPI', amount: '₹551.84', rawAmount: 551.84, status: 'Paid', fulfillmentStatus: 'Unfulfilled', latency: '0.18s', date: 'Nov 30 2026, 10:29 PM' },
+        { id: '#4381', orderNumber: '#4381', customer: 'Neelima S A', email: 'neelimasrikanth09@gmail.com', phone: '+91 9164856942', method: 'Saved Card + 1-Tap', paymentMode: 'CARD', amount: '₹531.70', rawAmount: 531.7, status: 'Paid', fulfillmentStatus: 'Unfulfilled', latency: '0.19s', date: 'Nov 28 2026, 06:37 PM' },
       ],
       abandonedCheckouts: [
         { id: '#AB-402', customer: 'Neha Verma', cart: '₹2,180', stage: 'Payment Step', risk: 'Low', recoveryStatus: 'WhatsApp Nudge Sent' },
@@ -132,48 +127,6 @@ router.get('/overview', requireAuth, async (req, res) => {
       ],
     },
   });
-});
-
-// Insert a real normalized 4NF checkout + order + transaction
-router.post('/orders', requireAuth, async (req, res) => {
-  try {
-    const order = await createLiveCheckoutOrder(req.user, req.body || {});
-    return res.status(201).json({ success: true, order });
-  } catch (err) {
-    console.error('[dashboard/orders] Error:', err.message);
-    return res.status(400).json({ success: false, message: err.message });
-  }
-});
-
-// Sync admin profile + store record in both cheetah_users and 4NF stores table
-router.patch('/store', requireAuth, async (req, res) => {
-  try {
-    const cleanDomain = String(req.body?.storeDomain || '').trim().toLowerCase();
-    const cleanPhone = String(req.body?.phone || '').trim();
-    const cleanName = String(req.body?.name || '').trim();
-    const updates = { email: req.user.email };
-    if (cleanDomain) updates.store_domain = cleanDomain;
-    if (cleanPhone) updates.phone = cleanPhone;
-    if (cleanName) updates.name = cleanName;
-
-    const updated = await upsertUser(updates);
-
-    if (isSupabaseConfigured && supabase && (cleanDomain || cleanName)) {
-      await supabase
-        .from('stores')
-        .update({
-          ...(cleanDomain ? { store_domain: cleanDomain, store_name: cleanDomain } : {}),
-          ...(cleanName && !cleanDomain ? { store_name: cleanName } : {}),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('owner_user_id', req.user.id);
-    }
-
-    return res.json({ success: true, user: sanitizeUser(updated) });
-  } catch (err) {
-    console.error('[dashboard/store] Error:', err);
-    return res.status(500).json({ success: false, message: 'Failed to update store configuration.' });
-  }
 });
 
 export default router;

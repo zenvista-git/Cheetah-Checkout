@@ -13,59 +13,9 @@ import {
   User,
 } from 'lucide-react';
 
-export function OrdersView({ orders = [] }) {
-  return (
-    <section className="dash-card-in rounded-2xl border border-[#2B1600]/10 bg-white p-5 sm:p-6 shadow-xs">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-arch text-xl font-black text-[#2B1600]">1-Click Orders Ledger</h2>
-          <p className="text-xs text-[#2B1600]/60">Live settled &amp; RTO-shielded checkouts</p>
-        </div>
-        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-          {orders.length} Recent Orders
-        </span>
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs sm:text-sm">
-          <thead>
-            <tr className="border-b border-[#2B1600]/10 text-[0.6875rem] uppercase tracking-wider text-[#2B1600]/55">
-              <th className="pb-3 font-bold">Order ID</th>
-              <th className="pb-3 font-bold">Customer</th>
-              <th className="pb-3 font-bold">Payment</th>
-              <th className="pb-3 font-bold">Amount</th>
-              <th className="pb-3 font-bold">Auth Time</th>
-              <th className="pb-3 font-bold">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#2B1600]/8">
-            {orders.map((o) => (
-              <tr key={o.id} className="hover:bg-[#FAF8F4]/80">
-                <td className="py-3 font-mono font-bold text-[#2B1600]">{o.id}</td>
-                <td className="py-3">
-                  <p className="font-semibold text-[#2B1600]">{o.customer}</p>
-                  <p className="font-mono text-[0.6875rem] text-[#2B1600]/55">{o.phone}</p>
-                </td>
-                <td className="py-3 text-[#2B1600]/75">{o.method}</td>
-                <td className="py-3 font-bold text-[#2B1600]">{o.amount}</td>
-                <td className="py-3 font-mono text-[#A76F2E]">{o.latency}</td>
-                <td className="py-3">
-                  <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-[0.6875rem] font-bold text-emerald-800">
-                    {o.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
 export function AbandonedView({ items = [] }) {
   return (
-    <section className="dash-card-in rounded-2xl border border-[#2B1600]/10 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+    <section className="dash-card-in rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 shadow-xs space-y-4">
       <div>
         <h2 className="font-arch text-xl font-black text-[#2B1600]">Abandoned Checkouts</h2>
         <p className="text-xs text-[#2B1600]/60">Automated UPI recovery nudges &amp; drop-off stages</p>
@@ -91,7 +41,7 @@ export function AbandonedView({ items = [] }) {
 
 export function CouponsView({ coupons = [] }) {
   return (
-    <section className="dash-card-in rounded-2xl border border-[#2B1600]/10 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+    <section className="dash-card-in rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 shadow-xs space-y-4">
       <div>
         <h2 className="font-arch text-xl font-black text-[#2B1600]">Smart Coupons &amp; UPI Nudges</h2>
         <p className="text-xs text-[#2B1600]/60">Auto-applied best coupon rules inside 1-click checkout</p>
@@ -179,7 +129,7 @@ export function ModuleFeatureView({ activeTab, cockpit }) {
   const Icon = cfg.icon;
 
   return (
-    <section className="dash-card-in rounded-2xl border border-[#2B1600]/10 bg-white p-5 sm:p-6 shadow-xs space-y-5">
+    <section className="dash-card-in rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 shadow-xs space-y-5">
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2B1600] text-[#CFB37F]">
           <Icon className="h-5 w-5" />
@@ -223,7 +173,7 @@ export function SettingsView({ user, onSaveStore }) {
     <section className="dash-card-in grid grid-cols-1 lg:grid-cols-12 gap-6">
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-7 rounded-2xl border border-[#2B1600]/10 bg-white p-5 sm:p-6 shadow-xs space-y-4"
+        className="lg:col-span-7 rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 shadow-xs space-y-4"
       >
         <div>
           <h2 className="font-arch text-xl font-black text-[#2B1600]">Admin &amp; Store Settings</h2>
@@ -290,7 +240,7 @@ export function SettingsView({ user, onSaveStore }) {
         {savedMsg && <p className="text-xs font-bold text-emerald-700">{savedMsg}</p>}
       </form>
 
-      <div className="lg:col-span-5 rounded-2xl bg-[#2B1600] p-5 sm:p-6 text-[#FCF9F2] space-y-4">
+      <div className="lg:col-span-5 rounded-[1.625rem] bg-[#2B1600] p-6 text-[#FCF9F2] space-y-4">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#CFB37F]/20 px-3 py-1 text-[0.6875rem] font-bold uppercase tracking-wider text-[#CFB37F]">
           <CheckCircle2 className="h-3.5 w-3.5" />
           Zero-Trust Security Active

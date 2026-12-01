@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
   Bell,
@@ -24,20 +24,27 @@ import {
   AbandonedView,
   CouponsView,
   ModuleFeatureView,
-  OrdersView,
   SettingsView,
 } from '../components/dashboard/DashboardViews';
+import OrdersLedger from '../components/orders/OrdersLedger';
+import OrderDetailView from '../components/orders/OrderDetailView';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest } from '../services/api';
+import { fetchDashboardOverview } from '../services/dashboardApi';
+import { updateStoreSettings } from '../services/storesApi';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { orderId: routeOrderId } = useParams();
   const { user, isAuthenticated, isLoading: authLoading, logout, refreshUser } = useAuth();
 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() =>
+    routeOrderId || location.pathname.startsWith('/dashboard/orders') ? 'orders' : 'dashboard'
+  );
+  const [selectedOrderSummary, setSelectedOrderSummary] = useState(null);
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [dateRange, setDateRange] = useState('7d'); // '7d' | '30d'
+  const [dateRange, setDateRange] = useState('7d');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [showAlerts, setShowAlerts] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
@@ -46,17 +53,30 @@ export default function DashboardPage() {
   const [loadingData, setLoadingData] = useState(true);
 
   useEffect(() => {
+    if (routeOrderId || location.pathname.startsWith('/dashboard/orders')) {
+      setActiveTab('orders');
+    }
+  }, [routeOrderId, location.pathname]);
+
+  useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       navigate('/login', { replace: true });
     }
   }, [authLoading, isAuthenticated, navigate]);
+
+  const loadOverview = async (range) => {
+    const data = await fetchDashboardOverview(range);
+    if (data?.cockpit) {
+      setCockpit(data.cockpit);
+    }
+  };
 
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
     (async () => {
       try {
-        const data = await apiRequest(`/api/dashboard/overview?range=${dateRange}`);
+        const data = await fetchDashboardOverview(dateRange);
         if (active && data?.cockpit) {
           setCockpit(data.cockpit);
         }
@@ -71,15 +91,26 @@ export default function DashboardPage() {
     };
   }, [isAuthenticated, dateRange]);
 
+  const handleSelectSidebarTab = (tabId) => {
+    setActiveTab(tabId);
+    if (tabId === 'orders') {
+      navigate('/dashboard/orders');
+    } else if (location.pathname !== '/dashboard') {
+      navigate('/dashboard');
+    }
+  };
+
+  const handleSelectOrder = (orderKey, summary = null) => {
+    setSelectedOrderSummary(summary);
+    const cleanKey = encodeURIComponent(String(orderKey).replace(/^#/, ''));
+    navigate(`/dashboard/orders/${cleanKey}`);
+  };
+
   const handleSaveStore = async (payload) => {
     try {
-      await apiRequest('/api/dashboard/store', {
-        method: 'PATCH',
-        body: payload,
-      });
+      await updateStoreSettings(payload);
       await refreshUser();
-      const refreshed = await apiRequest(`/api/dashboard/overview?range=${dateRange}`);
-      if (refreshed?.cockpit) setCockpit(refreshed.cockpit);
+      await loadOverview(dateRange);
       return true;
     } catch {
       return false;
@@ -131,17 +162,15 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF8F4] text-[#2B1600] relative">
-      {/* Subtle Ambient Warm Studio Bloom */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed left-1/2 top-0 h-[28rem] w-[60rem] -translate-x-1/2 rounded-full opacity-25 blur-[7rem]"
         style={{ background: 'radial-gradient(circle, #CFB37F 0%, transparent 70%)' }}
       />
 
-      {/* Left Hover-to-Expand Slider Sidebar (ZenPost style + Bubble effect) */}
       <DashboardSidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectSidebarTab}
         pinnedOpen={sidebarPinned}
         onTogglePin={() => setSidebarPinned((p) => !p)}
         mobileOpen={mobileMenuOpen}
@@ -150,9 +179,7 @@ export default function DashboardPage() {
         onSignOut={handleSignOut}
       />
 
-      {/* Right Spacious Canvas */}
       <div className={`relative min-w-0 flex flex-col transition-all duration-300 ${sidebarPinned ? 'lg:pl-[16rem]' : 'lg:pl-[4.75rem]'}`}>
-        {/* Top Utility Bar */}
         <header className="sticky top-0 z-30 flex h-[4.5rem] items-center justify-between border-b border-[#2B1600]/8 bg-white/85 px-5 sm:px-8 lg:px-10 backdrop-blur-xl">
           <div className="flex items-center gap-3">
             <button
@@ -194,7 +221,7 @@ export default function DashboardPage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => handleSelectSidebarTab('settings')}
               className="flex cursor-pointer items-center gap-2 rounded-full border border-[#2B1600]/12 bg-[#FAF8F4] px-4 py-2 text-xs sm:text-sm font-bold text-[#2B1600] transition-all hover:-translate-y-0.5 hover:border-[#CFB37F] hover:bg-white hover:shadow-[-0.125rem_0.125rem_0_0_#CFB37F]"
             >
               <Store className="h-4 w-4 text-[#A76F2E]" />
@@ -203,63 +230,70 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        {/* Spacious Executive Workspace */}
         <main className="mx-auto w-full max-w-[92rem] flex-1 px-5 sm:px-8 lg:px-10 py-7 sm:py-9 space-y-7">
-          {/* Page Header Row */}
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-1">
-            <div>
-              <div className="flex items-center gap-3">
-                <div className="text-3xl sm:text-4xl leading-none">
-                  <ArchedExtrudedText
-                    key={activeTab}
-                    text={currentTabTitle}
-                    arch={false}
-                    small
-                    introOnMount
-                    className="!justify-start"
-                  />
+          {!routeOrderId && (
+            <div className="flex flex-wrap items-end justify-between gap-4 pb-1">
+              <div>
+                <div className="flex items-center gap-3">
+                  <div className="text-3xl sm:text-4xl leading-none">
+                    <ArchedExtrudedText
+                      key={activeTab}
+                      text={currentTabTitle}
+                      arch={false}
+                      small
+                      introOnMount
+                      className="!justify-start"
+                    />
+                  </div>
+                  <span
+                    title="2-Step Verified Admin Cockpit"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#CFB37F]/50 bg-white px-3 py-1 text-[0.6875rem] font-bold text-[#A76F2E] shadow-2xs"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Verified
+                  </span>
                 </div>
-                <span
-                  title="2-Step Verified Admin Cockpit"
-                  className="inline-flex items-center gap-1 rounded-full border border-[#CFB37F]/50 bg-white px-3 py-1 text-[0.6875rem] font-bold text-[#A76F2E] shadow-2xs"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Verified
-                </span>
+                <p className="mt-2 text-xs sm:text-sm text-[#2B1600]/65">
+                  Welcome back, <strong className="text-[#2B1600]">{user?.name || 'Merchant Admin'}</strong> • Live telemetry for{' '}
+                  <span className="font-mono text-[#A76F2E]">{cockpit.storeDomain}</span>
+                </p>
               </div>
-              <p className="mt-2 text-xs sm:text-sm text-[#2B1600]/65">
-                Welcome back, <strong className="text-[#2B1600]">{user?.name || 'Merchant Admin'}</strong> • Live telemetry for{' '}
-                <span className="font-mono text-[#A76F2E]">{cockpit.storeDomain}</span>
-              </p>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              {exportNotice && (
-                <span className="rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 border border-emerald-200">
-                  {exportNotice}
-                </span>
-              )}
-              <div className="inline-flex items-center gap-2 rounded-xl border border-[#2B1600]/12 bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-[#2B1600] shadow-xs">
-                <Calendar className="h-4 w-4 text-[#A76F2E]" />
-                <select
-                  value={dateRange}
-                  onChange={(e) => setDateRange(e.target.value)}
-                  aria-label="Select analytics date range"
-                  className="cursor-pointer bg-transparent outline-none"
-                >
-                  <option value="7d">24 Nov 26 - 01 Dec 26 (7d)</option>
-                  <option value="30d">01 Nov 26 - 01 Dec 26 (30d)</option>
-                </select>
+              <div className="flex flex-wrap items-center gap-3">
+                {exportNotice && (
+                  <span className="rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 border border-emerald-200">
+                    {exportNotice}
+                  </span>
+                )}
+                <div className="inline-flex items-center gap-2 rounded-xl border border-[#2B1600]/12 bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-[#2B1600] shadow-xs">
+                  <Calendar className="h-4 w-4 text-[#A76F2E]" />
+                  <select
+                    value={dateRange}
+                    onChange={(e) => setDateRange(e.target.value)}
+                    aria-label="Select analytics date range"
+                    className="cursor-pointer bg-transparent outline-none"
+                  >
+                    <option value="7d">24 Nov 26 - 01 Dec 26 (7d)</option>
+                    <option value="30d">01 Nov 26 - 01 Dec 26 (30d)</option>
+                  </select>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {activeTab === 'dashboard' && (
+          {routeOrderId ? (
+            <OrderDetailView
+              orderKey={routeOrderId}
+              initialSummary={selectedOrderSummary}
+              user={user}
+              onBack={() => navigate('/dashboard/orders')}
+              onSelectOrder={(nextKey) => handleSelectOrder(nextKey)}
+              onOrderUpdated={() => loadOverview(dateRange)}
+            />
+          ) : activeTab === 'dashboard' ? (
             <div className="space-y-7">
-              {/* Row 1: 4 Spacious Executive KPI Cards */}
               <TopKpiRow key={`kpi-${dateRange}`} analytics={analytics} avgCheckoutLatency={cockpit.avgCheckoutLatency} />
 
-              {/* Row 2: Wide Net Sales Velocity Chart + Large Payment Methods Donut */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
                 <div className="xl:col-span-8 flex flex-col [&>*]:flex-1">
                   <NetSalesCard
@@ -278,7 +312,6 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Row 3: Sales Conversion Funnel Bars + Discount Performance */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
                 <div className="xl:col-span-7 flex flex-col [&>*]:flex-1">
                   <ConversionFunnelCard
@@ -291,12 +324,8 @@ export default function DashboardPage() {
                 <article className="dash-card-in xl:col-span-5 rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 sm:p-7 shadow-[0_0.75rem_2.25rem_-0.75rem_rgba(43,22,0,0.06)] transition-all duration-300 hover:border-[#CFB37F] hover:shadow-[0_1.25rem_3rem_-0.75rem_rgba(43,22,0,0.1)] flex flex-col justify-between">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="font-arch text-xl font-black text-[#2B1600]">
-                        Discount Performance
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[#2B1600]/60">
-                        Coupon lift across checkout sessions
-                      </p>
+                      <h2 className="font-arch text-xl font-black text-[#2B1600]">Discount Performance</h2>
+                      <p className="mt-0.5 text-xs text-[#2B1600]/60">Coupon lift across checkout sessions</p>
                     </div>
                     <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 border border-emerald-200/70">
                       +{analytics.discount.lift}
@@ -315,21 +344,15 @@ export default function DashboardPage() {
                       <div className="mt-3 grid grid-cols-3 gap-3">
                         <div>
                           <p className="text-[0.6875rem] text-[#2B1600]/55">Conversions</p>
-                          <p className="font-arch text-xl font-black text-emerald-700">
-                            {analytics.discount.withCoupons.conversions}
-                          </p>
+                          <p className="font-arch text-xl font-black text-emerald-700">{analytics.discount.withCoupons.conversions}</p>
                         </div>
                         <div>
                           <p className="text-[0.6875rem] text-[#2B1600]/55">Orders</p>
-                          <p className="font-arch text-xl font-black text-[#2B1600]">
-                            {analytics.discount.withCoupons.orders}
-                          </p>
+                          <p className="font-arch text-xl font-black text-[#2B1600]">{analytics.discount.withCoupons.orders}</p>
                         </div>
                         <div>
                           <p className="text-[0.6875rem] text-[#2B1600]/55">Sessions</p>
-                          <p className="font-arch text-xl font-black text-[#2B1600]">
-                            {analytics.discount.withCoupons.sessions}
-                          </p>
+                          <p className="font-arch text-xl font-black text-[#2B1600]">{analytics.discount.withCoupons.sessions}</p>
                         </div>
                       </div>
                     </div>
@@ -339,21 +362,15 @@ export default function DashboardPage() {
                       <div className="mt-3 grid grid-cols-3 gap-3">
                         <div>
                           <p className="text-[0.6875rem] text-[#2B1600]/55">Conversions</p>
-                          <p className="font-arch text-xl font-black text-[#2B1600]">
-                            {analytics.discount.withoutCoupons.conversions}
-                          </p>
+                          <p className="font-arch text-xl font-black text-[#2B1600]">{analytics.discount.withoutCoupons.conversions}</p>
                         </div>
                         <div>
                           <p className="text-[0.6875rem] text-[#2B1600]/55">Orders</p>
-                          <p className="font-arch text-xl font-black text-[#2B1600]">
-                            {analytics.discount.withoutCoupons.orders}
-                          </p>
+                          <p className="font-arch text-xl font-black text-[#2B1600]">{analytics.discount.withoutCoupons.orders}</p>
                         </div>
                         <div>
                           <p className="text-[0.6875rem] text-[#2B1600]/55">Sessions</p>
-                          <p className="font-arch text-xl font-black text-[#2B1600]">
-                            {analytics.discount.withoutCoupons.sessions}
-                          </p>
+                          <p className="font-arch text-xl font-black text-[#2B1600]">{analytics.discount.withoutCoupons.sessions}</p>
                         </div>
                       </div>
                     </div>
@@ -361,15 +378,12 @@ export default function DashboardPage() {
                 </article>
               </div>
 
-              {/* Row 4: Spacious Sales Channels Table + Smart Gateway Orchestration */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
                 <article className="dash-card-in xl:col-span-8 rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 sm:p-7 shadow-[0_0.75rem_2.25rem_-0.75rem_rgba(43,22,0,0.06)] transition-all duration-300 hover:border-[#CFB37F] hover:shadow-[0_1.25rem_3rem_-0.75rem_rgba(43,22,0,0.1)]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="font-arch text-xl font-black text-[#2B1600]">Sales Channels</h2>
-                      <p className="mt-0.5 text-xs text-[#2B1600]/60">
-                        Acquisition sources converting inside 1-click checkout
-                      </p>
+                      <p className="mt-0.5 text-xs text-[#2B1600]/60">Acquisition sources converting inside 1-click checkout</p>
                     </div>
                     <button
                       type="button"
@@ -428,10 +442,7 @@ export default function DashboardPage() {
 
                   <div className="space-y-3.5">
                     {(cockpit.gateways || []).map((gw) => (
-                      <div
-                        key={gw.name}
-                        className="rounded-2xl border border-[#2B1600]/10 bg-[#FAF8F4] p-4 transition-colors hover:bg-white"
-                      >
+                      <div key={gw.name} className="rounded-2xl border border-[#2B1600]/10 bg-[#FAF8F4] p-4 transition-colors hover:bg-white">
                         <div className="flex items-center justify-between text-xs font-bold text-[#2B1600]">
                           <span className="inline-flex items-center gap-2">
                             <Zap className="h-3.5 w-3.5 text-[#A76F2E]" />
@@ -442,10 +453,7 @@ export default function DashboardPage() {
                           </span>
                         </div>
                         <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#2B1600]/10">
-                          <div
-                            style={{ width: gw.share }}
-                            className="h-full rounded-full bg-gradient-to-r from-[#0284C7] to-[#10B981]"
-                          />
+                          <div style={{ width: gw.share }} className="h-full rounded-full bg-gradient-to-r from-[#0284C7] to-[#10B981]" />
                         </div>
                         <p className="mt-1.5 text-right font-mono text-[0.6875rem] font-semibold text-[#2B1600]/60">
                           {gw.share} traffic share
@@ -456,15 +464,20 @@ export default function DashboardPage() {
                 </article>
               </div>
             </div>
-          )}
-
-          {activeTab === 'orders' && <OrdersView orders={cockpit.recentOrders} />}
-          {activeTab === 'abandoned' && <AbandonedView items={cockpit.abandonedCheckouts} />}
-          {activeTab === 'coupons' && <CouponsView coupons={cockpit.coupons} />}
-          {['shipping', 'offers', 'upsell', 'customization', 'rto'].includes(activeTab) && (
+          ) : activeTab === 'orders' ? (
+            <OrdersLedger
+              fallbackOrders={cockpit.recentOrders}
+              onSelectOrder={handleSelectOrder}
+            />
+          ) : activeTab === 'abandoned' ? (
+            <AbandonedView items={cockpit.abandonedCheckouts} />
+          ) : activeTab === 'coupons' ? (
+            <CouponsView coupons={cockpit.coupons} />
+          ) : ['shipping', 'offers', 'upsell', 'customization', 'rto'].includes(activeTab) ? (
             <ModuleFeatureView activeTab={activeTab} cockpit={cockpit} />
+          ) : (
+            <SettingsView user={user} onSaveStore={handleSaveStore} />
           )}
-          {activeTab === 'settings' && <SettingsView user={user} onSaveStore={handleSaveStore} />}
         </main>
       </div>
     </div>
