@@ -20,14 +20,9 @@ import {
   PaymentDonutCard,
   TopKpiRow,
 } from '../components/dashboard/DashboardCharts';
-import { SettingsView } from '../components/dashboard/DashboardViews';
-import AbandonedLedger from '../components/abandoned/AbandonedLedger';
-import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
-import CouponsLedger from '../components/coupons/CouponsLedger';
-import PaymentOffersLedger from '../components/offers/PaymentOffersLedger';
-import UpsellStudioView from '../components/upsell/UpsellStudioView';
 import CustomizationStudioView from '../components/customization/CustomizationStudioView';
 import RtoSuiteView from '../components/rto/RtoSuiteView';
+import SettingsStudioView from '../components/settings/SettingsStudioView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
 import ShippingProfilesView from '../components/shipping/ShippingProfilesView';
@@ -44,6 +39,7 @@ export default function DashboardPage() {
     checkoutId: routeCheckoutId,
     profileId: routeShippingProfileId,
     customTab: routeCustomTab,
+    settingsTab: routeSettingsTab,
   } = useParams();
   const { user, isAuthenticated, isLoading: authLoading, logout, refreshUser } = useAuth();
 
@@ -56,6 +52,7 @@ export default function DashboardPage() {
     if (location.pathname.startsWith('/dashboard/upsell')) return 'upsell';
     if (location.pathname.startsWith('/dashboard/customization')) return 'customization';
     if (location.pathname.startsWith('/dashboard/rto-suite')) return 'rto';
+    if (location.pathname.startsWith('/dashboard/settings')) return 'settings';
     return 'dashboard';
   });
   const [selectedOrderSummary, setSelectedOrderSummary] = useState(null);
@@ -86,8 +83,10 @@ export default function DashboardPage() {
       setActiveTab('customization');
     } else if (location.pathname.startsWith('/dashboard/rto-suite')) {
       setActiveTab('rto');
+    } else if (location.pathname.startsWith('/dashboard/settings')) {
+      setActiveTab('settings');
     }
-  }, [routeOrderId, routeCheckoutId, routeShippingProfileId, routeCustomTab, location.pathname]);
+  }, [routeOrderId, routeCheckoutId, routeShippingProfileId, routeCustomTab, routeSettingsTab, location.pathname]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -140,6 +139,8 @@ export default function DashboardPage() {
       navigate('/dashboard/customization/general');
     } else if (tabId === 'rto') {
       navigate('/dashboard/rto-suite');
+    } else if (tabId === 'settings') {
+      navigate('/dashboard/settings/store');
     } else if (location.pathname !== '/dashboard') {
       navigate('/dashboard');
     }
@@ -564,7 +565,13 @@ export default function DashboardPage() {
           ) : activeTab === 'rto' ? (
             <RtoSuiteView />
           ) : (
-            <SettingsView user={user} onSaveStore={handleSaveStore} />
+            <SettingsStudioView
+              initialTab={routeSettingsTab || 'store'}
+              user={user}
+              onChangeTab={(sub) => navigate(`/dashboard/settings/${sub}`)}
+              onSaveStore={handleSaveStore}
+              onOpenCustomizationPayments={() => navigate('/dashboard/customization/payments')}
+            />
           )}
         </main>
       </div>
