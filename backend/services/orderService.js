@@ -137,7 +137,104 @@ export function buildFallbackOrderDetails(orderKey, baseSummary = {}) {
   };
 }
 
-export async function listOrders(user, { search = '', status = 'all', paymentMode = 'all', page = 1, limit = 10 } = {}) {
+function normalizeCompactText(val) {
+  return String(val || '').toLowerCase().replace(/[\s\-()]/g, '');
+}
+
+function matchesSearchField(order, query, searchField = 'all') {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  const qCompact = normalizeCompactText(q);
+
+  const fields = {
+    order_id: () => String(order.orderNumber || '').toLowerCase().includes(q) || normalizeCompactText(order.orderNumber).includes(qCompact),
+    customer: () => String(order.customer || '').toLowerCase().includes(q),
+    email: () => String(order.email || '').toLowerCase().includes(q),
+    phone: () => String(order.phone || '').toLowerCase().includes(q) || normalizeCompactText(order.phone).includes(qCompact),
+  };
+
+  if (searchField && searchField !== 'all' && fields[searchField]) {
+    return fields[searchField]();
+  }
+  return Object.values(fields).some((fn) => fn());
+}
+
+function applyOrderFiltersAndSort(rows, filters = {}) {
+  const {
+    search = '',
+    searchField = 'all',
+    status = 'all',
+    paymentMode = 'all',
+    fulfillmentStatus = 'all',
+    minAmount = '',
+    maxAmount = '',
+    fromDate = '',
+    toDate = '',
+    sortBy = 'created_at',
+    sortDir = 'desc',
+  } = filters;
+
+  const minAmt = minAmount !== '' && minAmount !== null && minAmount !== undefined ? Number(minAmount) : null;
+  const maxAmt = maxAmount !== '' && maxAmount !== null && maxAmount !== undefined ? Number(maxAmount) : null;
+  const fromMs = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : null;
+  const toMs = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : null;
+
+  const filtered = rows.filter((o) => {
+    if (status && status !== 'all') {
+      const targetStatus = status.toLowerCase();
+      const rowStatus = String(o.status || '').toLowerCase();
+      const isPaidAlias = targetStatus === 'paid' && (rowStatus === 'paid' || rowStatus === 'settled');
+      if (!isPaidAlias && rowStatus !== targetStatus) return false;
+    }
+
+    if (paymentMode && paymentMode !== 'all') {
+      const targetMode = paymentMode.toLowerCase().trim();
+      const rowMode = String(o.paymentMode || '').toLowerCase().trim();
+      const isCodAlias = (targetMode === 'cod' || targetMode === 'partial cod') && (rowMode === 'cod' || rowMode === 'partial cod');
+      if (!isCodAlias && rowMode !== targetMode) return false;
+    }
+
+    if (fulfillmentStatus && fulfillmentStatus !== 'all') {
+      if (String(o.fulfillmentStatus || 'Unfulfilled').toLowerCase() !== fulfillmentStatus.toLowerCase()) {
+        return false;
+      }
+    }
+
+    if (minAmt !== null && !Number.isNaN(minAmt) && Number(o.rawAmount || 0) < minAmt) {
+      return false;
+    }
+    if (maxAmt !== null && !Number.isNaN(maxAmt) && Number(o.rawAmount || 0) > maxAmt) {
+      return false;
+    }
+
+    if (fromMs !== null && !Number.isNaN(fromMs)) {
+      const createdMs = new Date(o.createdAtIso || o.date).getTime();
+      if (!Number.isNaN(createdMs) && createdMs < fromMs) return false;
+    }
+    if (toMs !== null && !Number.isNaN(toMs)) {
+      const createdMs = new Date(o.createdAtIso || o.date).getTime();
+      if (!Number.isNaN(createdMs) && createdMs > toMs) return false;
+    }
+
+    if (!matchesSearchField(o, search, searchField)) {
+      return false;
+    }
+
+    return true;
+  });
+
+  const dirMultiplier = String(sortDir).toLowerCase() === 'asc' ? 1 : -1;
+  return [...filtered].sort((a, b) => {
+    const aIso = sortBy === 'updated_at' ? a.updatedAtIso || a.createdAtIso : a.createdAtIso;
+    const bIso = sortBy === 'updated_at' ? b.updatedAtIso || b.createdAtIso : b.createdAtIso;
+    const diff = (new Date(aIso).getTime() || 0) - (new Date(bIso).getTime() || 0);
+    if (diff !== 0) return diff * dirMultiplier;
+    return String(a.orderNumber || '').localeCompare(String(b.orderNumber || '')) * dirMultiplier;
+  });
+}
+
+export async function listOrders(user, filters = {}) {
+  const { page = 1, limit = 10 } = filters;
   const store = await ensureMerchantStore(user);
   if (!store || store.missingSchema) {
     return {
@@ -172,10 +269,12 @@ export async function listOrders(user, { search = '', status = 'all', paymentMod
   const methodsMap = new Map((methods || []).map((m) => [m.id, m.display_name]));
   const txByOrder = new Map((transactions || []).map((t) => [t.order_id, t]));
 
-  let list = (orders || []).map((o) => {
+  const normalized = (orders || []).map((o) => {
     const tx = txByOrder.get(o.id);
     const mode = (methodsMap.get(tx?.method_id) || 'UPI').toUpperCase();
     const mappedStatus = o.order_status === 'Settled' ? 'Paid' : o.order_status;
+    const createdAtIso = o.created_at;
+    const updatedAtIso = o.updated_at || tx?.paid_at || o.created_at;
 
     return {
       id: o.id,
@@ -190,28 +289,16 @@ export async function listOrders(user, { search = '', status = 'all', paymentMod
       status: mappedStatus,
       fulfillmentStatus: o.fulfillment_status || 'Unfulfilled',
       latency: `${((tx?.auth_latency_ms || 180) / 1000).toFixed(2)}s`,
-      date: formatOrderTime(o.created_at),
+      date: formatOrderTime(createdAtIso),
+      updatedAt: formatOrderTime(updatedAtIso),
+      createdAtIso,
+      updatedAtIso,
     };
   });
 
-  if (status !== 'all') {
-    list = list.filter((o) => o.status.toLowerCase() === status.toLowerCase());
-  }
-  if (paymentMode !== 'all') {
-    list = list.filter((o) => o.paymentMode.toLowerCase() === paymentMode.toLowerCase());
-  }
-  if (search.trim()) {
-    const q = search.trim().toLowerCase();
-    list = list.filter(
-      (o) =>
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customer.toLowerCase().includes(q) ||
-        o.email.toLowerCase().includes(q) ||
-        o.phone.toLowerCase().includes(q)
-    );
-  }
+  const list = applyOrderFiltersAndSort(normalized, filters);
 
-  const pageSize = Math.max(1, Math.min(50, Number(limit) || 10));
+  const pageSize = Math.max(1, Math.min(500, Number(limit) || 10));
   const total = list.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.max(1, Math.min(totalPages, Number(page) || 1));

@@ -76,6 +76,8 @@ export default function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/dashboard/orders" element={<DashboardPage />} />
           <Route path="/dashboard/orders/:orderId" element={<DashboardPage />} />
+          <Route path="/dashboard/abandoned" element={<DashboardPage />} />
+          <Route path="/dashboard/abandoned/:checkoutId" element={<DashboardPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

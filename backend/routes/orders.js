@@ -27,13 +27,21 @@ router.get('/catalog/products', requireAuth, (req, res) => {
   res.json({ success: true, products });
 });
 
-// GET /api/orders?search=&status=&paymentMode=&page=1&limit=10
+// GET /api/orders?search=&searchField=&status=&paymentMode=&fulfillmentStatus=&minAmount=&maxAmount=&fromDate=&toDate=&sortBy=&sortDir=&page=1&limit=10
 router.get('/', requireAuth, async (req, res) => {
   try {
     const result = await listOrders(req.user, {
       search: req.query.search || '',
+      searchField: req.query.searchField || 'all',
       status: req.query.status || 'all',
       paymentMode: req.query.paymentMode || 'all',
+      fulfillmentStatus: req.query.fulfillmentStatus || 'all',
+      minAmount: req.query.minAmount || '',
+      maxAmount: req.query.maxAmount || '',
+      fromDate: req.query.fromDate || '',
+      toDate: req.query.toDate || '',
+      sortBy: req.query.sortBy || 'created_at',
+      sortDir: req.query.sortDir || 'desc',
       page: Number(req.query.page || 1),
       limit: Number(req.query.limit || 10),
     });

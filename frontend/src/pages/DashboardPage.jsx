@@ -21,11 +21,12 @@ import {
   TopKpiRow,
 } from '../components/dashboard/DashboardCharts';
 import {
-  AbandonedView,
   CouponsView,
   ModuleFeatureView,
   SettingsView,
 } from '../components/dashboard/DashboardViews';
+import AbandonedLedger from '../components/abandoned/AbandonedLedger';
+import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
 import { useAuth } from '../context/AuthContext';
@@ -35,12 +36,14 @@ import { updateStoreSettings } from '../services/storesApi';
 export default function DashboardPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { orderId: routeOrderId } = useParams();
+  const { orderId: routeOrderId, checkoutId: routeCheckoutId } = useParams();
   const { user, isAuthenticated, isLoading: authLoading, logout, refreshUser } = useAuth();
 
-  const [activeTab, setActiveTab] = useState(() =>
-    routeOrderId || location.pathname.startsWith('/dashboard/orders') ? 'orders' : 'dashboard'
-  );
+  const [activeTab, setActiveTab] = useState(() => {
+    if (routeOrderId || location.pathname.startsWith('/dashboard/orders')) return 'orders';
+    if (routeCheckoutId || location.pathname.startsWith('/dashboard/abandoned')) return 'abandoned';
+    return 'dashboard';
+  });
   const [selectedOrderSummary, setSelectedOrderSummary] = useState(null);
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -55,8 +58,10 @@ export default function DashboardPage() {
   useEffect(() => {
     if (routeOrderId || location.pathname.startsWith('/dashboard/orders')) {
       setActiveTab('orders');
+    } else if (routeCheckoutId || location.pathname.startsWith('/dashboard/abandoned')) {
+      setActiveTab('abandoned');
     }
-  }, [routeOrderId, location.pathname]);
+  }, [routeOrderId, routeCheckoutId, location.pathname]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -95,6 +100,8 @@ export default function DashboardPage() {
     setActiveTab(tabId);
     if (tabId === 'orders') {
       navigate('/dashboard/orders');
+    } else if (tabId === 'abandoned') {
+      navigate('/dashboard/abandoned');
     } else if (location.pathname !== '/dashboard') {
       navigate('/dashboard');
     }
@@ -104,6 +111,11 @@ export default function DashboardPage() {
     setSelectedOrderSummary(summary);
     const cleanKey = encodeURIComponent(String(orderKey).replace(/^#/, ''));
     navigate(`/dashboard/orders/${cleanKey}`);
+  };
+
+  const handleSelectAbandoned = (checkoutKey) => {
+    const cleanKey = encodeURIComponent(String(checkoutKey).replace(/^#/, ''));
+    navigate(`/dashboard/abandoned/${cleanKey}`);
   };
 
   const handleSaveStore = async (payload) => {
@@ -231,7 +243,7 @@ export default function DashboardPage() {
         </header>
 
         <main className="mx-auto w-full max-w-[92rem] flex-1 px-5 sm:px-8 lg:px-10 py-7 sm:py-9 space-y-7">
-          {!routeOrderId && (
+          {!routeOrderId && !routeCheckoutId && (
             <div className="flex flex-wrap items-end justify-between gap-4 pb-1">
               <div>
                 <div className="flex items-center gap-3">
@@ -289,6 +301,13 @@ export default function DashboardPage() {
               onBack={() => navigate('/dashboard/orders')}
               onSelectOrder={(nextKey) => handleSelectOrder(nextKey)}
               onOrderUpdated={() => loadOverview(dateRange)}
+            />
+          ) : routeCheckoutId ? (
+            <AbandonedDetailView
+              checkoutKey={routeCheckoutId}
+              user={user}
+              onBack={() => navigate('/dashboard/abandoned')}
+              onSelectCheckout={(nextKey) => handleSelectAbandoned(nextKey)}
             />
           ) : activeTab === 'dashboard' ? (
             <div className="space-y-7">
@@ -470,7 +489,7 @@ export default function DashboardPage() {
               onSelectOrder={handleSelectOrder}
             />
           ) : activeTab === 'abandoned' ? (
-            <AbandonedView items={cockpit.abandonedCheckouts} />
+            <AbandonedLedger onSelectCheckout={handleSelectAbandoned} />
           ) : activeTab === 'coupons' ? (
             <CouponsView coupons={cockpit.coupons} />
           ) : ['shipping', 'offers', 'upsell', 'customization', 'rto'].includes(activeTab) ? (

@@ -1,10 +1,32 @@
 import { apiRequest } from './api';
 
-export function fetchOrders({ search = '', status = 'all', paymentMode = 'all', page = 1, limit = 10 } = {}) {
+export function fetchOrders({
+  search = '',
+  searchField = 'all',
+  status = 'all',
+  paymentMode = 'all',
+  fulfillmentStatus = 'all',
+  minAmount = '',
+  maxAmount = '',
+  fromDate = '',
+  toDate = '',
+  sortBy = 'created_at',
+  sortDir = 'desc',
+  page = 1,
+  limit = 10,
+} = {}) {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
+  if (searchField && searchField !== 'all') params.set('searchField', searchField);
   if (status && status !== 'all') params.set('status', status);
   if (paymentMode && paymentMode !== 'all') params.set('paymentMode', paymentMode);
+  if (fulfillmentStatus && fulfillmentStatus !== 'all') params.set('fulfillmentStatus', fulfillmentStatus);
+  if (minAmount !== '' && minAmount !== null && minAmount !== undefined) params.set('minAmount', String(minAmount));
+  if (maxAmount !== '' && maxAmount !== null && maxAmount !== undefined) params.set('maxAmount', String(maxAmount));
+  if (fromDate) params.set('fromDate', fromDate);
+  if (toDate) params.set('toDate', toDate);
+  if (sortBy) params.set('sortBy', sortBy);
+  if (sortDir) params.set('sortDir', sortDir);
   params.set('page', String(page));
   params.set('limit', String(limit));
   const qs = params.toString();
