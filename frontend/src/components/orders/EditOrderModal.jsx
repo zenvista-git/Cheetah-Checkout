@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Minus, Package, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { fetchProductCatalog, updateOrderStatus } from '../../services/ordersApi';
 
@@ -169,9 +170,13 @@ export default function EditOrderModal({ order, onClose, onSaved }) {
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B1600]/45 p-4 backdrop-blur-xs">
+  return createPortal(
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#2B1600]/50 p-4 backdrop-blur-xs"
+    >
       <form
+        onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
         className="dash-card-in flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-[1.75rem] border border-[#2B1600]/15 bg-[#FAF8F4] shadow-2xl"
       >
@@ -490,6 +495,7 @@ export default function EditOrderModal({ order, onClose, onSaved }) {
           </div>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }

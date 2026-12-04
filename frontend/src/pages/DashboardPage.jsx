@@ -21,12 +21,15 @@ import {
   TopKpiRow,
 } from '../components/dashboard/DashboardCharts';
 import {
-  CouponsView,
   ModuleFeatureView,
   SettingsView,
 } from '../components/dashboard/DashboardViews';
 import AbandonedLedger from '../components/abandoned/AbandonedLedger';
 import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
+import CouponsLedger from '../components/coupons/CouponsLedger';
+import PaymentOffersLedger from '../components/offers/PaymentOffersLedger';
+import UpsellStudioView from '../components/upsell/UpsellStudioView';
+import CustomizationStudioView from '../components/customization/CustomizationStudioView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
 import ShippingProfilesView from '../components/shipping/ShippingProfilesView';
@@ -38,13 +41,22 @@ import { updateStoreSettings } from '../services/storesApi';
 export default function DashboardPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { orderId: routeOrderId, checkoutId: routeCheckoutId, profileId: routeShippingProfileId } = useParams();
+  const {
+    orderId: routeOrderId,
+    checkoutId: routeCheckoutId,
+    profileId: routeShippingProfileId,
+    customTab: routeCustomTab,
+  } = useParams();
   const { user, isAuthenticated, isLoading: authLoading, logout, refreshUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState(() => {
     if (routeOrderId || location.pathname.startsWith('/dashboard/orders')) return 'orders';
     if (routeCheckoutId || location.pathname.startsWith('/dashboard/abandoned')) return 'abandoned';
     if (routeShippingProfileId || location.pathname.startsWith('/dashboard/shipping')) return 'shipping';
+    if (location.pathname.startsWith('/dashboard/coupons')) return 'coupons';
+    if (location.pathname.startsWith('/dashboard/payment-offers')) return 'offers';
+    if (location.pathname.startsWith('/dashboard/upsell')) return 'upsell';
+    if (location.pathname.startsWith('/dashboard/customization')) return 'customization';
     return 'dashboard';
   });
   const [selectedOrderSummary, setSelectedOrderSummary] = useState(null);
@@ -65,8 +77,16 @@ export default function DashboardPage() {
       setActiveTab('abandoned');
     } else if (routeShippingProfileId || location.pathname.startsWith('/dashboard/shipping')) {
       setActiveTab('shipping');
+    } else if (location.pathname.startsWith('/dashboard/coupons')) {
+      setActiveTab('coupons');
+    } else if (location.pathname.startsWith('/dashboard/payment-offers')) {
+      setActiveTab('offers');
+    } else if (location.pathname.startsWith('/dashboard/upsell')) {
+      setActiveTab('upsell');
+    } else if (location.pathname.startsWith('/dashboard/customization')) {
+      setActiveTab('customization');
     }
-  }, [routeOrderId, routeCheckoutId, routeShippingProfileId, location.pathname]);
+  }, [routeOrderId, routeCheckoutId, routeShippingProfileId, routeCustomTab, location.pathname]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -109,6 +129,14 @@ export default function DashboardPage() {
       navigate('/dashboard/abandoned');
     } else if (tabId === 'shipping') {
       navigate('/dashboard/shipping');
+    } else if (tabId === 'coupons') {
+      navigate('/dashboard/coupons');
+    } else if (tabId === 'offers') {
+      navigate('/dashboard/payment-offers');
+    } else if (tabId === 'upsell') {
+      navigate('/dashboard/upsell/products');
+    } else if (tabId === 'customization') {
+      navigate('/dashboard/customization/general');
     } else if (location.pathname !== '/dashboard') {
       navigate('/dashboard');
     }
@@ -509,8 +537,28 @@ export default function DashboardPage() {
           ) : activeTab === 'shipping' ? (
             <ShippingProfilesView onSelectProfile={handleSelectShippingProfile} />
           ) : activeTab === 'coupons' ? (
-            <CouponsView coupons={cockpit.coupons} />
-          ) : ['offers', 'upsell', 'customization', 'rto'].includes(activeTab) ? (
+            <CouponsLedger />
+          ) : activeTab === 'offers' ? (
+            <PaymentOffersLedger />
+          ) : activeTab === 'upsell' ? (
+            <UpsellStudioView
+              initialSubTab={
+                location.pathname.endsWith('/collection') ? 'collection' : 'products'
+              }
+              onChangeSubTab={(sub) =>
+                navigate(sub === 'collection' ? '/dashboard/upsell/collection' : '/dashboard/upsell/products')
+              }
+            />
+          ) : activeTab === 'customization' ? (
+            <CustomizationStudioView
+              initialTab={
+                ['general', 'login', 'address', 'payments'].includes(routeCustomTab)
+                  ? routeCustomTab
+                  : 'general'
+              }
+              onChangeTab={(tab) => navigate(`/dashboard/customization/${tab}`)}
+            />
+          ) : ['rto'].includes(activeTab) ? (
             <ModuleFeatureView activeTab={activeTab} cockpit={cockpit} />
           ) : (
             <SettingsView user={user} onSaveStore={handleSaveStore} />

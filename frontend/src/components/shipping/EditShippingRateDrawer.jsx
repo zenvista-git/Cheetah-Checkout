@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FileUp, Plus, Truck, X } from 'lucide-react';
 
 export default function EditShippingRateDrawer({ rate, zoneName, onClose, onSave }) {
@@ -84,9 +85,15 @@ export default function EditShippingRateDrawer({ rate, zoneName, onClose, onSave
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#2B1600]/55 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-[31rem] flex-col bg-white shadow-[-1rem_0_3rem_rgba(43,22,0,0.25)] border-l border-[#CFB37F]/45">
+  return createPortal(
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] flex justify-end bg-[#2B1600]/55 backdrop-blur-xs"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-full w-full max-w-[31rem] flex-col bg-white shadow-[-1rem_0_3rem_rgba(43,22,0,0.25)] border-l border-[#CFB37F]/45"
+      >
         {/* Luxury Deep Espresso Drawer Header */}
         <div className="flex items-center justify-between border-b border-[#CFB37F]/25 bg-[#2B1600] px-6 py-4 text-[#FAF8F4]">
           <div className="flex items-center gap-3">
@@ -335,6 +342,7 @@ export default function EditShippingRateDrawer({ rate, zoneName, onClose, onSave
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -80,6 +80,13 @@ export default function App() {
           <Route path="/dashboard/abandoned/:checkoutId" element={<DashboardPage />} />
           <Route path="/dashboard/shipping" element={<DashboardPage />} />
           <Route path="/dashboard/shipping/profile/:profileId" element={<DashboardPage />} />
+          <Route path="/dashboard/coupons" element={<DashboardPage />} />
+          <Route path="/dashboard/payment-offers" element={<DashboardPage />} />
+          <Route path="/dashboard/upsell" element={<DashboardPage />} />
+          <Route path="/dashboard/upsell/products" element={<DashboardPage />} />
+          <Route path="/dashboard/upsell/collection" element={<DashboardPage />} />
+          <Route path="/dashboard/customization" element={<DashboardPage />} />
+          <Route path="/dashboard/customization/:customTab" element={<DashboardPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
