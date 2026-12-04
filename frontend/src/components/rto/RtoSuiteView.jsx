@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -13,9 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  createDefaultRtoConfig,
   fetchRtoConfig,
-  RTO_COLLECTIONS_POOL,
   saveRtoConfig,
+  uploadAwbSyncCsv,
 } from '../../services/rtoApi';
 
 function SwitchToggle({ checked, onChange, ariaLabel }) {
@@ -47,7 +48,8 @@ const PARTIAL_MODES = [
 ];
 
 export default function RtoSuiteView() {
-  const [config, setConfig] = useState(() => fetchRtoConfig());
+  const [config, setConfig] = useState(() => createDefaultRtoConfig());
+  const [collectionsPool, setCollectionsPool] = useState([]);
   const [codTab, setCodTab] = useState('collections'); // 'collections' | 'pincodes' | 'users'
   const [collectionSearch, setCollectionSearch] = useState('');
   const [browseCollectionsOpen, setBrowseCollectionsOpen] = useState(false);
@@ -55,6 +57,20 @@ export default function RtoSuiteView() {
   const [phoneError, setPhoneError] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetchRtoConfig()
+      .then((res) => {
+        if (!active) return;
+        if (res?.config) setConfig(res.config);
+        if (Array.isArray(res?.collections)) setCollectionsPool(res.collections);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const awbFileRef = useRef(null);
   const pinFileRef = useRef(null);
@@ -69,7 +85,8 @@ export default function RtoSuiteView() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveRtoConfig(config);
+      const res = await saveRtoConfig(config);
+      if (res?.config) setConfig(res.config);
       setSavedNotice('RTO Shield & Partial COD rules saved!');
       setTimeout(() => setSavedNotice(''), 2500);
     } finally {
@@ -80,20 +97,13 @@ export default function RtoSuiteView() {
   const handleAwbUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const rowCount = Math.max(1, text.split(/\r?\n/).filter((l) => l.trim()).length - 1);
-    const nowLabel = new Date().toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const next = {
-      ...config,
-      awbSync: { lastFileName: file.name, syncedRows: rowCount, lastSyncedAt: nowLabel },
-    };
-    setConfig(next);
-    await saveRtoConfig(next);
+    const csvText = await file.text();
+    const res = await uploadAwbSyncCsv({ fileName: file.name, csvText });
+    if (res?.config) setConfig(res.config);
+    setSavedNotice(
+      `AWB CSV processed: ${res?.summary?.syncedOnShopify || 0} synced to Shopify, ${res?.summary?.parsed || 0} rows parsed.`
+    );
+    setTimeout(() => setSavedNotice(''), 3500);
   };
 
   const handlePinCsvUpload = async (e) => {
@@ -149,7 +159,7 @@ export default function RtoSuiteView() {
 
   const cod = config.codAvailability;
   const pCod = config.partialCod;
-  const filteredPool = RTO_COLLECTIONS_POOL.filter((c) =>
+  const filteredPool = collectionsPool.filter((c) =>
     c.title.toLowerCase().includes(collectionSearch.trim().toLowerCase())
   );
 

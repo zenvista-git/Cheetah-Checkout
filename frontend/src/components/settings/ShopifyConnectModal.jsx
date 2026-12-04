@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ExternalLink, Link2, ShieldCheck, Store, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Link2, RefreshCw, ShieldCheck, Store, X } from 'lucide-react';
 import {
   buildShopifyOAuthDescriptor,
+  disconnectShopifyStore,
   normalizeShopDomain,
+  requestShopifyAuthUrl,
   SHOPIFY_OAUTH_SCOPES,
+  syncShopifyStore,
 } from '../../services/settingsApi';
 
 export default function ShopifyConnectModal({
@@ -15,67 +18,77 @@ export default function ShopifyConnectModal({
   onDisconnect,
 }) {
   const [shopInput, setShopInput] = useState(
-    storeDetails?.shopifyDomain || user?.store_domain || ''
+    storeDetails?.shopifyDomain || (user?.store_domain?.endsWith('.myshopify.com') ? user.store_domain : '') || ''
   );
   const [customUrl, setCustomUrl] = useState(storeDetails?.storeUrl || '');
-  const [openExternalAdmin, setOpenExternalAdmin] = useState(true);
   const [connecting, setConnecting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState('');
 
   const descriptor = useMemo(
-    () =>
-      buildShopifyOAuthDescriptor({
-        shopDomain: shopInput,
-        userId: user?.id,
-      }),
-    [shopInput, user?.id]
+    () => buildShopifyOAuthDescriptor({ shopDomain: shopInput }),
+    [shopInput]
   );
 
   const handleConnect = async () => {
     const clean = normalizeShopDomain(shopInput);
-    if (!clean) {
-      setError('Enter your Shopify store domain first (e.g. my-brand.myshopify.com).');
+    if (!clean || !clean.endsWith('.myshopify.com')) {
+      setError('Enter your valid Shopify store domain (e.g. my-brand.myshopify.com).');
       return;
     }
 
     setError('');
     setConnecting(true);
 
-    // ZenPost OAuth Pattern:
-    // - Live mode: redirect browser to Shopify /admin/oauth/authorize?client_id=...&state=<userId_b64>
-    // - Frontend/Sandbox mode: optionally open merchant's Shopify store admin & persist masked connection per user.id
-    if (descriptor.mode === 'live' && descriptor.authUrl) {
-      window.location.href = descriptor.authUrl;
-      return;
-    }
-
-    if (openExternalAdmin && descriptor.authUrl) {
-      window.open(descriptor.authUrl, '_blank', 'noopener,noreferrer');
-    }
-
-    const tokenTail = Math.random().toString(36).slice(2, 8).toUpperCase();
     try {
-      await onConnected({
-        shopifyDomain: clean,
-        storeUrl: customUrl.trim() || clean,
-        shopifyConnected: true,
-        shopifyMode: descriptor.mode,
-        shopifyConnectedAt: new Date().toLocaleString('en-IN', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        // Note: In production, raw shpat_ stays ONLY in server Supabase `stores` table; UI holds masked suffix only.
-        adminTokenMasked: `shpat_${'•'.repeat(20)}${tokenTail}`,
-        storefrontTokenMasked: `shpsf_${'•'.repeat(18)}${tokenTail.slice(0, 4)}`,
+      const res = await requestShopifyAuthUrl({
+        shopDomain: clean,
+        customDomain: customUrl.trim(),
       });
+
+      if (!res?.authUrl) {
+        throw new Error('Backend did not return Shopify authorization URL.');
+      }
+
+      // Real multi-tenant Shopify OAuth redirect (ZenPost pattern)
+      window.location.href = res.authUrl;
+    } catch (err) {
+      setError(err.message || 'Could not initiate Shopify OAuth connection.');
+      setConnecting(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setError('');
+    setSyncing(true);
+    try {
+      const res = await syncShopifyStore();
+      if (res?.store) {
+        await onConnected?.({
+          ...res.store,
+          shopifyConnectedAt: res.store.shopifyConnectedAt
+            ? new Date(res.store.shopifyConnectedAt).toLocaleString('en-IN')
+            : '',
+        });
+      }
       onClose();
     } catch (err) {
-      setError(err.message || 'Could not save store connection.');
+      setError(err.message || 'Could not sync store details from Shopify.');
     } finally {
-      setConnecting(false);
+      setSyncing(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setError('');
+    setDisconnecting(true);
+    try {
+      await disconnectShopifyStore();
+      await onDisconnect?.();
+    } catch (err) {
+      setError(err.message || 'Could not disconnect Shopify store.');
+      setDisconnecting(false);
     }
   };
 
@@ -99,7 +112,8 @@ export default function ShopifyConnectModal({
                 Connect Your Shopify Store
               </h3>
               <p className="text-[0.6875rem] text-[#FAF8F4]/70">
-                Multi-tenant Shopify OAuth flow bound to merchant ID <span className="font-mono">{user?.id?.slice(0, 8) || 'merchant'}</span>
+                Multi-tenant Shopify OAuth bound to user ID{' '}
+                <span className="font-mono">{user?.id?.slice(0, 8) || 'merchant'}</span>
               </p>
             </div>
           </div>
@@ -121,15 +135,26 @@ export default function ShopifyConnectModal({
                   Connected to <strong className="font-mono">{storeDetails.shopifyDomain}</strong>
                 </span>
               </div>
-              <a
-                href={`https://${storeDetails.shopifyDomain}/admin`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-bold text-emerald-800 underline hover:text-[#2B1600]"
-              >
-                <span>Open Store Admin</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={handleSyncNow}
+                  className="inline-flex cursor-pointer items-center gap-1 font-bold text-emerald-800 hover:text-[#2B1600] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
+                  <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
+                </button>
+                <a
+                  href={`https://${storeDetails.shopifyDomain}/admin`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-emerald-800 underline hover:text-[#2B1600]"
+                >
+                  <span>Open Store Admin</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
             </div>
           )}
 
@@ -168,31 +193,20 @@ export default function ShopifyConnectModal({
                 className="mt-1.5 w-full rounded-xl border border-[#2B1600]/15 bg-[#FAF8F4]/60 px-3 py-2 font-mono text-xs text-[#2B1600] outline-none focus:border-[#CFB37F] focus:bg-white"
               />
             </div>
-
-            <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-semibold text-[#2B1600]/80">
-              <input
-                type="checkbox"
-                checked={openExternalAdmin}
-                onChange={(e) => setOpenExternalAdmin(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#2B1600]"
-              />
-              <span>Redirect me to my Shopify Store Admin tab when connecting</span>
-            </label>
           </div>
 
-          {/* OAuth Architecture Preview (ZenPost-style multi-user binding) */}
           <div className="rounded-2xl border border-[#CFB37F]/45 bg-[#FAF8F4] p-4 space-y-2.5 text-xs">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-bold text-[#2B1600]">
                 <ShieldCheck className="h-4 w-4 text-[#A76F2E]" />
-                <span>Shopify OAuth Scopes &amp; Token Exchange</span>
+                <span>Shopify OAuth Scopes ({SHOPIFY_OAUTH_SCOPES.length})</span>
               </span>
-              <span className="rounded-full bg-white border border-[#CFB37F]/60 px-2 py-0.5 font-mono text-[0.625rem] font-bold text-[#A76F2E]">
-                {descriptor.mode === 'live' ? 'Live OAuth Ready' : 'Frontend Sandbox Mode'}
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono text-[0.625rem] font-bold text-emerald-700">
+                Live OAuth Server Signed
               </span>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
               {SHOPIFY_OAUTH_SCOPES.map((sc) => (
                 <span
                   key={sc}
@@ -215,10 +229,11 @@ export default function ShopifyConnectModal({
           {storeDetails?.shopifyConnected ? (
             <button
               type="button"
-              onClick={onDisconnect}
-              className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              disabled={disconnecting}
+              onClick={handleDisconnect}
+              className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
             >
-              Disconnect Store
+              {disconnecting ? 'Disconnecting...' : 'Disconnect Store'}
             </button>
           ) : (
             <span />
@@ -238,7 +253,7 @@ export default function ShopifyConnectModal({
               onClick={handleConnect}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2B1600] px-4 py-2 text-xs font-bold text-[#CFB37F] shadow-[-0.1875rem_0.1875rem_0_0_#CFB37F] transition-all hover:-translate-y-0.5 disabled:opacity-50"
             >
-              <span>Redirect &amp; Connect Store</span>
+              <span>{connecting ? 'Redirecting to Shopify...' : 'Redirect & Connect Store'}</span>
               <ExternalLink className="h-3.5 w-3.5" />
             </button>
           </div>

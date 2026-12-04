@@ -1,63 +1,80 @@
 import express from 'express';
 import { requireAuth } from '../middleware/authMiddleware.js';
-import { supabase } from '../config/supabase.js';
-import { ensureMerchantStore, isMissingTableError } from '../services/storeService.js';
+import { asyncHandler } from '../middleware/errorHandler.js';
+import {
+  bulkUpdateShopifyCoupons,
+  deleteShopifyCoupon,
+  listShopifyCoupons,
+  saveShopifyCoupon,
+  toggleShopifyCouponField,
+} from '../services/shopifyDiscountService.js';
 
 const router = express.Router();
 
-router.get('/', requireAuth, async (req, res) => {
-  try {
-    const store = await ensureMerchantStore(req.user);
-    if (!store || store.missingSchema) {
-      return res.json({ success: true, needsSqlMigration: true, coupons: [] });
-    }
-    const { data, error } = await supabase
-      .from('coupons')
-      .select('*')
-      .eq('store_id', store.id)
-      .order('created_at', { ascending: false });
+// GET /api/coupons — Live Shopify discountNodes + checkout visibility overrides
+router.get(
+  '/',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const result = await listShopifyCoupons(req.user, {
+      search: req.query.search || '',
+      statusTab: req.query.statusTab || 'all',
+      discountType: req.query.discountType || 'all',
+      source: req.query.source || 'all',
+      sortBy: req.query.sortBy || 'created_at',
+      sortDir: req.query.sortDir || 'desc',
+      page: Number(req.query.page || 1),
+      limit: Number(req.query.limit || 10),
+    });
+    return res.json({ success: true, ...result });
+  })
+);
 
-    if (error && !isMissingTableError(error)) throw new Error(error.message);
-    return res.json({ success: true, coupons: data || [] });
-  } catch (err) {
-    return res.status(500).json({ success: false, message: err.message });
-  }
-});
+// POST /api/coupons — Create or update Shopify discount + persist checkout rules
+router.post(
+  '/',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const result = await saveShopifyCoupon(req.user, req.body || {});
+    return res.status(201).json(result);
+  })
+);
 
-router.post('/', requireAuth, async (req, res) => {
-  try {
-    const store = await ensureMerchantStore(req.user);
-    if (!store || store.missingSchema) {
-      return res.status(400).json({ success: false, message: 'Run 4NF schema SQL first.' });
-    }
-    const code = String(req.body?.code || '').trim().toUpperCase();
-    const offerLabel = String(req.body?.offerLabel || '').trim();
-    const discountType = req.body?.discountType === 'FLAT' ? 'FLAT' : 'PERCENT';
-    const discountValue = Number(req.body?.discountValue || 10);
+// PATCH /api/coupons/:id/toggle — Toggle active (Shopify) or visibleInCheckout (DB)
+router.patch(
+  '/:id/toggle',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const id = decodeURIComponent(req.params.id);
+    const field = req.body?.field === 'visibleInCheckout' ? 'visibleInCheckout' : 'active';
+    const result = await toggleShopifyCouponField(req.user, id, field);
+    return res.json(result);
+  })
+);
 
-    if (!code || !offerLabel) {
-      return res.status(400).json({ success: false, message: 'Coupon code and offer label are required.' });
-    }
+// POST /api/coupons/bulk — Bulk activate, deactivate, or delete coupons
+router.post(
+  '/bulk',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const result = await bulkUpdateShopifyCoupons(
+      req.user,
+      Array.isArray(req.body?.ids) ? req.body.ids : [],
+      req.body?.action
+    );
+    return res.json(result);
+  })
+);
 
-    const { data, error } = await supabase
-      .from('coupons')
-      .insert({
-        store_id: store.id,
-        code,
-        offer_label: offerLabel,
-        discount_type: discountType,
-        discount_value: discountValue,
-        uplift_label: '+15% Conversion',
-        is_active: true,
-      })
-      .select('*')
-      .single();
-
-    if (error) throw new Error(error.message);
-    return res.status(201).json({ success: true, coupon: data });
-  } catch (err) {
-    return res.status(400).json({ success: false, message: err.message });
-  }
-});
+// DELETE /api/coupons/:id — Delete discount from Shopify
+router.delete(
+  '/:id',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const id = decodeURIComponent(req.params.id);
+    const result = await deleteShopifyCoupon(req.user, id);
+    return res.json(result);
+  })
+);
 
 export default router;

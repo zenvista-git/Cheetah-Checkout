@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Paintbrush, RotateCcw, Save } from 'lucide-react';
 import {
+  createDefaultCustomization,
   fetchCustomization,
   resetCustomization,
   saveCustomization,
@@ -17,7 +18,7 @@ const TABS = [
 
 export default function CustomizationStudioView({ initialTab = 'general', onChangeTab }) {
   const [activeTab, setActiveTab] = useState(initialTab);
-  const [config, setConfig] = useState(() => fetchCustomization());
+  const [config, setConfig] = useState(() => createDefaultCustomization());
   const [previewDevice, setPreviewDevice] = useState('mobile'); // 'mobile' | 'desktop'
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
@@ -25,6 +26,18 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    let active = true;
+    fetchCustomization()
+      .then((cfg) => {
+        if (active && cfg) setConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSelectTab = (tabId) => {
     setActiveTab(tabId);

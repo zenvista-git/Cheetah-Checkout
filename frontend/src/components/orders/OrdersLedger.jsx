@@ -138,6 +138,7 @@ export default function OrdersLedger({ fallbackOrders = [], onSelectOrder }) {
   const [orders, setOrders] = useState(() => fallbackOrders.slice(0, PAGE_SIZE));
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [pcdNotice, setPcdNotice] = useState('');
 
   // Filter & Search bar state (FlexyPe-inspired)
   const [filterBarOpen, setFilterBarOpen] = useState(true);
@@ -263,6 +264,7 @@ export default function OrdersLedger({ fallbackOrders = [], onSelectOrder }) {
           });
         } else if (active && Array.isArray(res?.orders)) {
           setOrders(res.orders);
+          setPcdNotice(res.protectedDataPending ? res.notice || 'Shopify Protected Customer Data access required.' : '');
           if (res.pagination) setPagination(res.pagination);
         }
       } catch {
@@ -332,6 +334,11 @@ export default function OrdersLedger({ fallbackOrders = [], onSelectOrder }) {
 
   return (
     <section className="dash-card-in rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-5 sm:p-6 shadow-[0_0.75rem_2.25rem_-0.75rem_rgba(43,22,0,0.06)] space-y-4">
+      {pcdNotice && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
+          {pcdNotice}
+        </div>
+      )}
       {/* Row 1: Quick Status Tabs + Search/Filter/Sort Triggers + Export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-1">

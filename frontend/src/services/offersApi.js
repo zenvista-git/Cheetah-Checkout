@@ -1,126 +1,4 @@
-const STORAGE_KEY = 'cc_payment_offers_v1';
-
-function createDefaultOffers() {
-  return [
-    {
-      id: 'po-upi5',
-      code: 'UPI5SAVE',
-      hasCustomTitle: true,
-      customTitle: 'Instant 5% Off on UPI (PhonePe / GPay)',
-      discountType: 'percentage',
-      applyScope: 'individual', // 'all_online' | 'individual'
-      globalValue: 5,
-      modeRules: {
-        upi: { enabled: true, value: 5 },
-        card: { enabled: false, value: 0 },
-        netbanking: { enabled: false, value: 0 },
-        wallet: { enabled: false, value: 0 },
-      },
-      hasMaxCap: true,
-      maxCapAmount: 250,
-      minRequirementType: 'amount',
-      minRequirementValue: 499,
-      eligibility: 'all',
-      hasTotalUsageLimit: false,
-      totalUsageLimit: '',
-      onePerCustomer: false,
-      startDate: '2026-11-01T09:00',
-      hasEndDate: false,
-      endDate: '',
-      orders: 48,
-      grossSales: 118450,
-      discountAmount: 5922.5,
-      netSales: 112527.5,
-      active: true,
-      createdAtIso: '2026-11-01T09:00:00.000+05:30',
-    },
-    {
-      id: 'po-prepaid100',
-      code: 'PREPAID100',
-      hasCustomTitle: true,
-      customTitle: 'Flat ₹100 Off on All Online Payments',
-      discountType: 'fixed',
-      applyScope: 'all_online',
-      globalValue: 100,
-      modeRules: {
-        upi: { enabled: true, value: 100 },
-        card: { enabled: true, value: 100 },
-        netbanking: { enabled: true, value: 100 },
-        wallet: { enabled: true, value: 100 },
-      },
-      hasMaxCap: false,
-      maxCapAmount: '',
-      minRequirementType: 'amount',
-      minRequirementValue: 1499,
-      eligibility: 'all',
-      hasTotalUsageLimit: true,
-      totalUsageLimit: 500,
-      onePerCustomer: true,
-      startDate: '2026-10-15T10:30',
-      hasEndDate: false,
-      endDate: '',
-      orders: 19,
-      grossSales: 42900,
-      discountAmount: 1900,
-      netSales: 41000,
-      active: true,
-      createdAtIso: '2026-10-15T10:30:00.000+05:30',
-    },
-    {
-      id: 'po-card10',
-      code: 'CARDZERO10',
-      hasCustomTitle: false,
-      customTitle: '',
-      discountType: 'percentage',
-      applyScope: 'individual',
-      globalValue: 10,
-      modeRules: {
-        upi: { enabled: false, value: 0 },
-        card: { enabled: true, value: 10 },
-        netbanking: { enabled: false, value: 0 },
-        wallet: { enabled: false, value: 0 },
-      },
-      hasMaxCap: true,
-      maxCapAmount: 500,
-      minRequirementType: 'amount',
-      minRequirementValue: 2499,
-      eligibility: 'returning',
-      hasTotalUsageLimit: false,
-      totalUsageLimit: '',
-      onePerCustomer: false,
-      startDate: '2026-09-20T12:00',
-      hasEndDate: false,
-      endDate: '',
-      orders: 0,
-      grossSales: 0,
-      discountAmount: 0,
-      netSales: 0,
-      active: false,
-      createdAtIso: '2026-09-20T12:00:00.000+05:30',
-    },
-  ];
-}
-
-function readOffers() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return createDefaultOffers();
-}
-
-function writeOffers(list) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // ignore quota issues
-  }
-}
+import { apiRequest } from './api';
 
 export function formatOfferMoney(val) {
   const num = Number(val || 0);
@@ -184,66 +62,48 @@ export function describePaymentOffer(o) {
       ? `Total limit: ${o.totalUsageLimit} redemptions`
       : 'No total usage limit',
     o.onePerCustomer ? 'One use per customer' : null,
-    o.startDate ? `Starts ${new Date(o.startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : null,
-    o.hasEndDate && o.endDate ? `Ends ${new Date(o.endDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : null,
+    o.startDate
+      ? `Starts ${new Date(o.startDate).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })}`
+      : null,
+    o.hasEndDate && o.endDate
+      ? `Ends ${new Date(o.endDate).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })}`
+      : null,
   ].filter(Boolean);
 
   return { setup, condition, eligibility, limits, unit };
 }
 
-export async function fetchPaymentOffers({ search = '', statusTab = 'all', scope = 'all' } = {}) {
-  const list = readOffers();
-  const q = String(search || '').trim().toLowerCase();
+export function fetchPaymentOffers({ search = '', statusTab = 'all', scope = 'all' } = {}) {
+  const params = new URLSearchParams();
+  if (search) params.set('search', search);
+  if (statusTab && statusTab !== 'all') params.set('statusTab', statusTab);
+  if (scope && scope !== 'all') params.set('scope', scope);
+  return apiRequest(`/api/offers?${params.toString()}`);
+}
 
-  const filtered = list.filter((o) => {
-    if (statusTab === 'active' && !o.active) return false;
-    if (statusTab === 'inactive' && o.active) return false;
-    if (scope !== 'all' && o.applyScope !== scope) return false;
-    if (q && !o.code.toLowerCase().includes(q) && !(o.customTitle || '').toLowerCase().includes(q)) {
-      return false;
-    }
-    return true;
+export function savePaymentOffer(payload) {
+  return apiRequest('/api/offers', {
+    method: 'POST',
+    body: payload,
   });
-
-  return { success: true, offers: filtered };
 }
 
-export async function savePaymentOffer(payload) {
-  const list = readOffers();
-  const cleanCode = String(payload.code || '').trim().toUpperCase();
-  if (!cleanCode) throw new Error('Discount code is required.');
-
-  const idx = payload.id ? list.findIndex((o) => o.id === payload.id) : -1;
-  if (idx >= 0) {
-    list[idx] = { ...list[idx], ...payload, code: cleanCode };
-  } else {
-    list.unshift({
-      ...payload,
-      id: `po-${Date.now()}`,
-      code: cleanCode,
-      orders: 0,
-      grossSales: 0,
-      discountAmount: 0,
-      netSales: 0,
-      active: payload.active !== undefined ? payload.active : true,
-      createdAtIso: new Date().toISOString(),
-    });
-  }
-  writeOffers(list);
-  return { success: true };
+export function togglePaymentOfferActive(offerId) {
+  return apiRequest(`/api/offers/${encodeURIComponent(offerId)}/toggle`, {
+    method: 'PATCH',
+  });
 }
 
-export async function togglePaymentOfferActive(offerId) {
-  const list = readOffers();
-  const target = list.find((o) => o.id === offerId);
-  if (!target) throw new Error('Payment offer not found');
-  target.active = !target.active;
-  writeOffers(list);
-  return { success: true, offer: target };
-}
-
-export async function deletePaymentOffer(offerId) {
-  const list = readOffers().filter((o) => o.id !== offerId);
-  writeOffers(list);
-  return { success: true };
+export function deletePaymentOffer(offerId) {
+  return apiRequest(`/api/offers/${encodeURIComponent(offerId)}`, {
+    method: 'DELETE',
+  });
 }

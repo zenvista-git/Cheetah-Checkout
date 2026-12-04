@@ -6,8 +6,23 @@ import dotenv from 'dotenv';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
 import ordersRoutes from './routes/orders.js';
+import abandonedRoutes from './routes/abandoned.js';
 import storesRoutes from './routes/stores.js';
 import couponsRoutes from './routes/coupons.js';
+import shippingRoutes from './routes/shipping.js';
+import offersRoutes from './routes/offers.js';
+import upsellRoutes from './routes/upsell.js';
+import customizationRoutes from './routes/customization.js';
+import rtoRoutes from './routes/rto.js';
+import shopifyRoutes, { shopifyWebhookRouter } from './routes/shopify.js';
+import {
+  asyncHandler,
+  getSystemHealthDiagnostics,
+  globalErrorHandler,
+  notFoundHandler,
+  registerProcessErrorHandlers,
+  verifyStartupConnections,
+} from './middleware/errorHandler.js';
 
 dotenv.config();
 
@@ -36,18 +51,52 @@ app.use(
   })
 );
 app.use(morgan('dev'));
+
+// IMPORTANT: Mount Shopify Webhooks with raw body BEFORE express.json() so HMAC verification stays exact
+app.use(
+  '/api/shopify/webhooks',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  shopifyWebhookRouter
+);
+
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/', (req, res) => {
   res.json({ message: 'CheetahCheckout Backend API is running' });
 });
 
+// Live connectivity & configuration diagnostics (Supabase + Shopify OAuth + Crypto)
+app.get(
+  '/api/health',
+  asyncHandler(async (req, res) => {
+    const diagnostics = await getSystemHealthDiagnostics();
+    return res.status(diagnostics.ok ? 200 : 503).json({
+      success: diagnostics.ok,
+      ...diagnostics,
+    });
+  })
+);
+
 app.use('/api/auth', authRoutes);
+app.use('/api/shopify', shopifyRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/orders', ordersRoutes);
+app.use('/api/abandoned', abandonedRoutes);
 app.use('/api/stores', storesRoutes);
 app.use('/api/coupons', couponsRoutes);
+app.use('/api/shipping', shippingRoutes);
+app.use('/api/offers', offersRoutes);
+app.use('/api/upsell', upsellRoutes);
+app.use('/api/customization', customizationRoutes);
+app.use('/api/rto', rtoRoutes);
 
-app.listen(PORT, () => {
+// Centralized 404 & Error Control System (catches Supabase, Shopify, CORS, JSON & async route errors)
+app.use(notFoundHandler);
+app.use(globalErrorHandler);
+
+const server = app.listen(PORT, async () => {
   console.log(`CheetahCheckout Backend running on http://localhost:${PORT}`);
+  await verifyStartupConnections();
 });
+
+registerProcessErrorHandlers(server);

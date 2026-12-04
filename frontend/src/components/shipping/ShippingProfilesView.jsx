@@ -4,7 +4,7 @@ import { fetchShippingProfiles, syncShippingProfiles } from '../../services/ship
 
 export default function ShippingProfilesView({ onSelectProfile }) {
   const [profiles, setProfiles] = useState([]);
-  const [lastSyncedAt, setLastSyncedAt] = useState('09 Sept, 12:16 pm');
+  const [lastSyncedAt, setLastSyncedAt] = useState('Not synced');
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
@@ -29,11 +29,10 @@ export default function ShippingProfilesView({ onSelectProfile }) {
     if (syncing) return;
     setSyncing(true);
     try {
-      await new Promise((r) => setTimeout(r, 450));
       const res = await syncShippingProfiles();
       if (res?.profiles) {
         setProfiles(res.profiles);
-        setLastSyncedAt(res.lastSyncedAt);
+        setLastSyncedAt(res.lastSyncedAt || 'Just now');
       }
     } finally {
       setSyncing(false);

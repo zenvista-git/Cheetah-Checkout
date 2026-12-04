@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import ArchedExtrudedText from '../components/ArchedExtrudedText';
 import DashboardSidebar, { SIDEBAR_ITEMS } from '../components/dashboard/DashboardSidebar';
+import DashboardErrorBoundary from '../components/dashboard/DashboardErrorBoundary';
 import {
   ConversionFunnelCard,
   NetSalesCard,
@@ -23,6 +24,11 @@ import {
 import CustomizationStudioView from '../components/customization/CustomizationStudioView';
 import RtoSuiteView from '../components/rto/RtoSuiteView';
 import SettingsStudioView from '../components/settings/SettingsStudioView';
+import AbandonedLedger from '../components/abandoned/AbandonedLedger';
+import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
+import CouponsLedger from '../components/coupons/CouponsLedger';
+import PaymentOffersLedger from '../components/offers/PaymentOffersLedger';
+import UpsellStudioView from '../components/upsell/UpsellStudioView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
 import ShippingProfilesView from '../components/shipping/ShippingProfilesView';
@@ -85,6 +91,8 @@ export default function DashboardPage() {
       setActiveTab('rto');
     } else if (location.pathname.startsWith('/dashboard/settings')) {
       setActiveTab('settings');
+    } else {
+      setActiveTab('dashboard');
     }
   }, [routeOrderId, routeCheckoutId, routeShippingProfileId, routeCustomTab, routeSettingsTab, location.pathname]);
 
@@ -161,9 +169,11 @@ export default function DashboardPage() {
     navigate(`/dashboard/shipping/profile/${encodeURIComponent(profileId)}`);
   };
 
-  const handleSaveStore = async (payload) => {
+  const handleSaveStore = async (payload = {}) => {
     try {
-      await updateStoreSettings(payload);
+      if (!payload?.refreshOnly) {
+        await updateStoreSettings(payload);
+      }
       await refreshUser();
       await loadOverview(dateRange);
       return true;
@@ -246,8 +256,12 @@ export default function DashboardPage() {
               <Menu className="h-4 w-4" />
             </button>
             <span className="inline-flex items-center gap-2 rounded-full border border-[#CFB37F]/45 bg-[#FAF8F4] px-3.5 py-1 text-xs font-bold text-[#A76F2E]">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              {cockpit.dataSource === 'supabase_4nf' ? 'Supabase 4NF Live' : '1-Click Live'} • {cockpit.avgCheckoutLatency} auth
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  cockpit.shopifyConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                }`}
+              />
+              {cockpit.shopifyConnected ? 'Shopify Live' : 'Store Not Connected'} • {cockpit.avgCheckoutLatency} auth
             </span>
           </div>
 
@@ -264,12 +278,18 @@ export default function DashboardPage() {
 
             {showAlerts && (
               <div className="absolute right-0 top-12 w-72 rounded-2xl border border-[#2B1600]/12 bg-white p-4 shadow-xl z-40 text-xs">
-                <p className="font-bold text-[#2B1600]">Security &amp; Store Alerts</p>
+                <p className="font-bold text-[#2B1600]">Store &amp; Session Status</p>
                 <p className="mt-1.5 text-[#2B1600]/70">
                   2-Step verified admin session active for <strong>{user?.email}</strong>.
                 </p>
-                <p className="mt-1.5 text-emerald-700 font-semibold">
-                  AI RTO Shield blocked 14 high-risk COD orders this week.
+                <p
+                  className={`mt-1.5 font-semibold ${
+                    cockpit.shopifyConnected ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                >
+                  {cockpit.shopifyConnected
+                    ? `Shopify synced: ${cockpit.storeDomain}`
+                    : 'Connect your Shopify store in Settings to sync live data.'}
                 </p>
               </div>
             )}
@@ -336,6 +356,10 @@ export default function DashboardPage() {
             </div>
           )}
 
+          <DashboardErrorBoundary
+            resetKey={location.pathname}
+            onGoHome={() => handleSelectSidebarTab('dashboard')}
+          >
           {routeOrderId ? (
             <OrderDetailView
               orderKey={routeOrderId}
@@ -573,6 +597,7 @@ export default function DashboardPage() {
               onOpenCustomizationPayments={() => navigate('/dashboard/customization/payments')}
             />
           )}
+          </DashboardErrorBoundary>
         </main>
       </div>
     </div>

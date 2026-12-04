@@ -1,3 +1,5 @@
+import { apiRequest } from './api';
+
 const STORAGE_PREFIX = 'cc_merchant_settings_v2_';
 
 export const INDIA_TAX_REGIONS = [
@@ -22,10 +24,37 @@ export const INDIA_TAX_REGIONS = [
 export const SHOPIFY_OAUTH_SCOPES = [
   'read_orders',
   'write_orders',
-  'read_products',
+  'read_order_edits',
+  'write_order_edits',
+  'read_draft_orders',
+  'write_draft_orders',
+  'read_checkouts',
   'read_customers',
+  'write_customers',
+  'read_products',
+  'read_inventory',
+  'read_publications',
   'read_shipping',
+  'write_shipping',
+  'read_locations',
+  'read_markets',
+  'read_fulfillments',
+  'write_fulfillments',
+  'read_merchant_managed_fulfillment_orders',
+  'write_merchant_managed_fulfillment_orders',
+  'read_discounts',
   'write_discounts',
+  'read_price_rules',
+  'write_price_rules',
+  'read_themes',
+  'read_script_tags',
+  'write_script_tags',
+  'read_pixels',
+  'write_pixels',
+  'read_analytics',
+  'unauthenticated_read_product_listings',
+  'unauthenticated_read_checkouts',
+  'unauthenticated_write_checkouts',
 ];
 
 function getStorageKey(user) {
@@ -37,68 +66,83 @@ export function normalizeShopDomain(input = '') {
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\//, '')
-    .replace(/\/.*$/, '');
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
   if (!cleaned) return '';
   return cleaned.includes('.') ? cleaned : `${cleaned}.myshopify.com`;
 }
 
-/**
- * Mirrors ZenPost's OAuth state/authUrl builder:
- * Binds userId + shop domain into base64 state so the backend callback knows WHICH merchant owns the store.
- */
-export function buildShopifyOAuthDescriptor({ shopDomain, userId, apiBaseUrl = 'http://localhost:5000' }) {
+export function buildShopifyOAuthDescriptor({ shopDomain } = {}) {
   const shop = normalizeShopDomain(shopDomain);
-  const clientId = import.meta?.env?.VITE_SHOPIFY_CLIENT_ID || '';
-  const redirectUri = `${apiBaseUrl}/api/shopify/callback`;
-  const stateObj = {
-    userId: userId || 'merchant_pending',
-    shop,
-    ts: Date.now(),
-    nonce: Math.random().toString(36).slice(2, 10),
-  };
-  const state = typeof btoa === 'function' ? btoa(JSON.stringify(stateObj)) : JSON.stringify(stateObj);
-
-  if (!clientId) {
-    return {
-      mode: 'sandbox',
-      shop,
-      state,
-      redirectUri,
-      scopes: SHOPIFY_OAUTH_SCOPES,
-      authUrl: shop ? `https://${shop}/admin/apps` : '',
-    };
-  }
-
-  const params = new URLSearchParams({
-    client_id: clientId,
-    scope: SHOPIFY_OAUTH_SCOPES.join(','),
-    redirect_uri: redirectUri,
-    state,
-  });
-
+  const apiBaseUrl = import.meta?.env?.VITE_API_URL || 'http://localhost:5000';
   return {
     mode: 'live',
     shop,
-    state,
-    redirectUri,
+    redirectUri: `${apiBaseUrl}/api/shopify/callback`,
     scopes: SHOPIFY_OAUTH_SCOPES,
-    authUrl: shop ? `https://${shop}/admin/oauth/authorize?${params.toString()}` : '',
   };
+}
+
+export function fetchShopifyStatus() {
+  return apiRequest('/api/shopify/status');
+}
+
+export function requestShopifyAuthUrl({ shopDomain, customDomain = '' }) {
+  const cleanShop = normalizeShopDomain(shopDomain);
+  const params = new URLSearchParams({ shop: cleanShop });
+  if (customDomain) params.set('customDomain', customDomain.trim());
+  return apiRequest(`/api/shopify/auth-url?${params.toString()}`);
+}
+
+export function syncShopifyStore() {
+  return apiRequest('/api/shopify/sync', { method: 'POST' });
+}
+
+export function disconnectShopifyStore() {
+  return apiRequest('/api/shopify/disconnect', { method: 'POST' });
+}
+
+export function fetchLiveStoreMe() {
+  return apiRequest('/api/stores/me');
+}
+
+export function saveLiveStoreMe(payload) {
+  return apiRequest('/api/stores/me', { method: 'PATCH', body: payload });
+}
+
+export function createStoreApiKey(label) {
+  return apiRequest('/api/stores/api-keys', { method: 'POST', body: { label } });
+}
+
+export function revokeStoreApiKey(keyId) {
+  return apiRequest(`/api/stores/api-keys/${encodeURIComponent(keyId)}`, { method: 'DELETE' });
+}
+
+export function addStoreTeamMember(member) {
+  return apiRequest('/api/stores/team', { method: 'POST', body: member });
+}
+
+export function deleteStoreTeamMember(memberId) {
+  return apiRequest(`/api/stores/team/${encodeURIComponent(memberId)}`, { method: 'DELETE' });
+}
+
+export function topUpStoreCredits(amount) {
+  return apiRequest('/api/stores/billing/topup', { method: 'POST', body: { amount } });
 }
 
 export function createDefaultSettings(user = {}) {
   const brandName = user?.company_name || user?.name || 'My Store';
   const rawDomain = (user?.store_domain || '').trim().toLowerCase();
-  const hasRealCustomShopify = Boolean(rawDomain && rawDomain.endsWith('.myshopify.com') && !rawDomain.includes('--'));
+  const isMyShopify = rawDomain.endsWith('.myshopify.com');
 
   return {
     storeDetails: {
       storeName: brandName,
-      storeUrl: hasRealCustomShopify ? rawDomain : '',
-      shopifyDomain: rawDomain || '',
+      storeUrl: rawDomain && !isMyShopify ? rawDomain : '',
+      shopifyDomain: isMyShopify ? rawDomain : '',
       shopifyConnected: false,
       shopifyConnectedAt: '',
-      shopifyMode: 'sandbox', // 'live' | 'sandbox'
+      shopifyMode: 'live',
       adminTokenMasked: '',
       storefrontTokenMasked: '',
       tradeName: brandName,
@@ -115,7 +159,7 @@ export function createDefaultSettings(user = {}) {
         { id: 'razorpay', name: 'Razorpay', active: false, intl: false, keyId: '' },
         { id: 'ccavenue', name: 'CCAvenue', active: false, intl: false, keyId: '' },
         { id: 'phonepe', name: 'PhonePe', active: false, intl: false, keyId: '' },
-        { id: 'cashfree', name: 'Cashfree Payments', active: true, intl: false, keyId: '' },
+        { id: 'cashfree', name: 'Cashfree Payments', active: false, intl: false, keyId: '' },
         { id: 'easebuzz', name: 'Easebuzz', active: false, intl: false, keyId: '' },
         { id: 'payu', name: 'PayU', active: false, intl: false, keyId: '' },
         { id: 'snapmint', name: 'Snapmint', active: false, intl: false, keyId: '' },
@@ -126,16 +170,16 @@ export function createDefaultSettings(user = {}) {
         { id: 'payglocal', name: 'PayGlocal', active: false, intl: true, keyId: '' },
       ],
       routing: {
-        upi: 'Cashfree Payments',
-        emi: 'Cashfree Payments',
-        cards: 'Cashfree Payments',
-        wallets: 'Cashfree Payments',
-        payLater: 'Cashfree Payments',
-        netbanking: 'Cashfree Payments',
+        upi: '',
+        emi: '',
+        cards: '',
+        wallets: '',
+        payLater: '',
+        netbanking: '',
       },
     },
     taxesConfig: {
-      originState: 'Maharashtra',
+      originState: '',
       taxesIncluded: true,
       taxOnShipping: false,
       overrides: [],
@@ -163,28 +207,120 @@ export function createDefaultSettings(user = {}) {
     },
     apiKeys: [],
     billing: {
-      creditsBalance: 500,
+      creditsBalance: 0,
       currentTier: 1,
       cycleGmv: 0,
       usageHistory: [],
     },
     teamUsers: [],
-    activityLogs: [
-      {
-        id: 'act-init',
-        actor: brandName,
-        email: user?.email || '',
-        action: 'Initialized multi-tenant CheetahCheckout merchant workspace',
-        date: new Date().toLocaleString('en-IN', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-      },
-    ],
+    activityLogs: [],
     webhookLogs: [],
+  };
+}
+
+export function mergeRemoteWorkspaceIntoSettings(base, workspace = {}) {
+  const store = workspace.store || {};
+  const configs = workspace.moduleConfigs || {};
+  const biz = configs.business_details || {};
+  const taxesOv = configs.tax_overrides || {};
+  const payCfg = configs.payment_gateways || {};
+  const intCfg = configs.integrations || {};
+
+  return {
+    ...base,
+    storeDetails: {
+      ...base.storeDetails,
+      ...biz,
+      storeName: store.storeName || base.storeDetails.storeName,
+      storeUrl: store.customDomain || base.storeDetails.storeUrl,
+      shopifyDomain: store.shopifyDomain || base.storeDetails.shopifyDomain,
+      shopifyConnected: Boolean(store.shopifyConnected),
+      shopifyConnectedAt: store.shopifyConnectedAt
+        ? new Date(store.shopifyConnectedAt).toLocaleString('en-IN')
+        : '',
+      adminTokenMasked: store.adminTokenMasked || '',
+      storefrontTokenMasked: store.storefrontTokenMasked || '',
+    },
+    paymentsConfig: {
+      ...base.paymentsConfig,
+      ...payCfg,
+    },
+    taxesConfig: {
+      ...base.taxesConfig,
+      originState: store.originState ?? base.taxesConfig.originState,
+      taxesIncluded: store.taxesIncluded ?? base.taxesConfig.taxesIncluded,
+      taxOnShipping: store.taxOnShipping ?? base.taxesConfig.taxOnShipping,
+      overrides: Array.isArray(taxesOv.overrides) ? taxesOv.overrides : base.taxesConfig.overrides,
+    },
+    integrations: {
+      ...base.integrations,
+      ...(Array.isArray(intCfg.items) ? { items: intCfg.items } : {}),
+    },
+    apiKeys: Array.isArray(workspace.apiKeys)
+      ? workspace.apiKeys.map((k) => ({
+          id: k.id,
+          label: k.label,
+          publicKey: `${k.key_prefix}••••••••`,
+          createdAt: new Date(k.created_at).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+        }))
+      : base.apiKeys,
+    teamUsers: Array.isArray(workspace.teamUsers)
+      ? workspace.teamUsers.map((m) => ({
+          id: m.id,
+          initials: (m.name || 'U')
+            .trim()
+            .split(/\s+/)
+            .map((w) => w[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase(),
+          name: m.name,
+          email: m.email,
+          role: m.role,
+          lastLogin: m.status === 'ACTIVE' ? 'Active' : m.status || 'Invited',
+        }))
+      : base.teamUsers,
+    billing: {
+      ...base.billing,
+      creditsBalance: Number(store.creditsBalanceInr ?? base.billing.creditsBalance ?? 0),
+      usageHistory: Array.isArray(workspace.billingLedger)
+        ? workspace.billingLedger.map((entry) => ({
+            date: new Date(entry.created_at).toLocaleDateString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            }),
+            orders: Number(entry.orders_count || 0),
+            dailyGmv: Number(entry.gmv_inr || 0),
+            cumulativeGmv: Number(entry.gmv_inr || 0),
+            tier: store.planTier || 'TIER_1',
+            creditsDelta: Number(entry.amount_inr || 0),
+            balance: Number(entry.balance_after_inr || 0),
+          }))
+        : base.billing.usageHistory,
+    },
+    activityLogs: Array.isArray(workspace.activityLogs)
+      ? workspace.activityLogs.map((l) => ({
+          id: l.id,
+          actor: l.actor_email || 'Merchant',
+          email: l.actor_email || '',
+          action: l.event_name,
+          date: new Date(l.created_at).toLocaleString('en-IN'),
+        }))
+      : base.activityLogs,
+    webhookLogs: Array.isArray(workspace.webhookLogs)
+      ? workspace.webhookLogs.map((l) => ({
+          id: l.id,
+          topic: l.event_name,
+          status: l.status_code,
+          date: new Date(l.created_at).toLocaleString('en-IN'),
+          payload: l.payload,
+        }))
+      : base.webhookLogs,
   };
 }
 
@@ -214,7 +350,7 @@ export async function saveSettings(nextSettings, user = {}) {
   try {
     localStorage.setItem(getStorageKey(user), JSON.stringify(nextSettings));
   } catch {
-    // ignore quota issues
+    // ignore cache errors
   }
   return { success: true, settings: nextSettings };
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { describeCouponSummary, saveCoupon } from '../../services/couponsApi';
+import { fetchProductCatalog } from '../../services/ordersApi';
 
 const STEPS = [
   { id: 1, label: 'SETUP', Icon: CheckCircle2 },
@@ -18,13 +19,6 @@ const STEPS = [
   { id: 3, label: 'USER ELIGIBILITY', Icon: UserCheck },
   { id: 4, label: 'USAGE LIMITS', Icon: Clock },
   { id: 5, label: 'PREVIEW', Icon: Eye },
-];
-
-const PRODUCT_CHOICES = [
-  '[ZMS12] Transparent Glass Perfume Bottle - 50ml',
-  '[ZMG89] Clear Transparent Attar Glass Bottle - 6ml',
-  '[LUX08] Frosted Amber Serum Dropper Bottle - 30ml',
-  '[MAT24] Matte Black Luxury Diffuser Jar - 100ml',
 ];
 
 function RadioOption({ selected, onClick, label }) {
@@ -50,6 +44,7 @@ export default function CouponWizardModal({ coupon, onClose, onSaved }) {
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [productChoices, setProductChoices] = useState([]);
 
   const [form, setForm] = useState(() => ({
     id: coupon?.id || '',
@@ -92,6 +87,22 @@ export default function CouponWizardModal({ coupon, onClose, onSaved }) {
       };
     });
   };
+
+  useEffect(() => {
+    if (form.targetType !== 'products' || productChoices.length > 0) return;
+    let active = true;
+    fetchProductCatalog('')
+      .then((res) => {
+        if (active && Array.isArray(res?.products)) {
+          const uniqueTitles = Array.from(new Set(res.products.map((p) => p.productTitle)));
+          setProductChoices(uniqueTitles);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [form.targetType, productChoices.length]);
 
   const liveSummary = useMemo(() => describeCouponSummary(form), [form]);
 
@@ -283,22 +294,28 @@ export default function CouponWizardModal({ coupon, onClose, onSaved }) {
                         {form.targetType === 'products' && (
                           <div className="mt-2 rounded-xl border border-[#CFB37F]/45 bg-[#FAF8F4] p-3 space-y-1.5">
                             <p className="text-[0.6875rem] font-bold uppercase text-[#A76F2E]">
-                              Select Eligible Products
+                              Select Eligible Shopify Products
                             </p>
-                            {PRODUCT_CHOICES.map((prod) => (
-                              <label
-                                key={prod}
-                                className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#2B1600]"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={form.selectedProducts.includes(prod)}
-                                  onChange={() => toggleProduct(prod)}
-                                  className="h-3.5 w-3.5 rounded accent-[#2B1600]"
-                                />
-                                <span>{prod}</span>
-                              </label>
-                            ))}
+                            {productChoices.length === 0 ? (
+                              <p className="text-xs text-[#2B1600]/55">
+                                Connect Shopify store with products to select specific products.
+                              </p>
+                            ) : (
+                              productChoices.map((prod) => (
+                                <label
+                                  key={prod}
+                                  className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#2B1600]"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={form.selectedProducts.includes(prod)}
+                                    onChange={() => toggleProduct(prod)}
+                                    className="h-3.5 w-3.5 rounded accent-[#2B1600]"
+                                  />
+                                  <span>{prod}</span>
+                                </label>
+                              ))
+                            )}
                           </div>
                         )}
                       </div>

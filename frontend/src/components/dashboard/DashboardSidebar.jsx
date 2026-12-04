@@ -73,8 +73,8 @@ export default function DashboardSidebar({
         } ${mobileOpen ? 'translate-x-0 !w-[16rem]' : '-translate-x-full lg:translate-x-0'}`}
       >
         {/* Top Brand + Circular Pin Slider Toggle */}
-        <div>
-          <div className="relative flex h-[4.25rem] items-center justify-between border-b border-[#2B1600]/8 px-3.5 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="relative flex h-[4.25rem] shrink-0 items-center justify-between border-b border-[#2B1600]/8 px-3.5 overflow-hidden">
             <Link
               to="/"
               title="CheetahCheckout Home"
@@ -116,7 +116,7 @@ export default function DashboardSidebar({
           </div>
 
           {/* Navigation Items with Bubble Pop-In & Tactile Spring Hover */}
-          <nav className="mt-3 space-y-1.5 px-2.5">
+          <nav className="mt-3 flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-2">
             {SIDEBAR_ITEMS.map((item, idx) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;

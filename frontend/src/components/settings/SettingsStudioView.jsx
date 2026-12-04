@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Activity,
   Blocks,
@@ -11,7 +12,19 @@ import {
   Wallet,
   Webhook,
 } from 'lucide-react';
-import { appendActivity, fetchSettings, saveSettings } from '../../services/settingsApi';
+import {
+  addStoreTeamMember,
+  appendActivity,
+  createStoreApiKey,
+  deleteStoreTeamMember,
+  fetchLiveStoreMe,
+  fetchSettings,
+  mergeRemoteWorkspaceIntoSettings,
+  revokeStoreApiKey,
+  saveLiveStoreMe,
+  saveSettings,
+  topUpStoreCredits,
+} from '../../services/settingsApi';
 import ShopifyConnectModal from './ShopifyConnectModal';
 import {
   IntegrationsTab,
@@ -48,24 +61,68 @@ export default function SettingsStudioView({
   onSaveStore,
   onOpenCustomizationPayments,
 }) {
+  const location = useLocation();
   const [activeSubTab, setActiveSubTab] = useState(initialTab);
   const [settings, setSettings] = useState(() => fetchSettings(user));
   const [shopifyModalOpen, setShopifyModalOpen] = useState(false);
+  const [shopifyBanner, setShopifyBanner] = useState(null);
 
   useEffect(() => {
     setActiveSubTab(initialTab);
   }, [initialTab]);
 
+  const hydrateFromBackend = async () => {
+    try {
+      const bundle = await fetchLiveStoreMe();
+      if (bundle?.success && bundle?.store) {
+        setSettings((prev) => {
+          const merged = mergeRemoteWorkspaceIntoSettings(prev, bundle);
+          saveSettings(merged, user);
+          return merged;
+        });
+      }
+    } catch (err) {
+      console.warn('[Settings] Live store hydration failed:', err.message);
+    }
+  };
+
   useEffect(() => {
     setSettings(fetchSettings(user));
+    if (user?.id) {
+      hydrateFromBackend();
+    }
   }, [user?.id]);
+
+  // Handle Shopify OAuth redirect return (?connected=shopify_success | ?shopify_error=...)
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const connected = params.get('connected');
+    const shop = params.get('shop');
+    const errMsg = params.get('shopify_error');
+
+    if (connected === 'shopify_success') {
+      setShopifyBanner({
+        type: 'success',
+        text: `Shopify store ${shop || ''} connected and synced successfully.`,
+      });
+      hydrateFromBackend();
+      onSaveStore?.({ refreshOnly: true });
+      window.history.replaceState({}, '', location.pathname);
+    } else if (errMsg) {
+      setShopifyBanner({
+        type: 'error',
+        text: errMsg,
+      });
+      window.history.replaceState({}, '', location.pathname);
+    }
+  }, [location.search]);
 
   const selectSubTab = (id) => {
     setActiveSubTab(id);
     onChangeTab?.(id);
   };
 
-  const commitUpdate = async (updaterFn, activityLabel = '') => {
+  const commitUpdate = async (updaterFn, activityLabel = '', remotePatch = null) => {
     setSettings((prev) => {
       const updated = updaterFn(prev);
       const withLog = activityLabel
@@ -74,6 +131,17 @@ export default function SettingsStudioView({
       saveSettings(withLog, user);
       return withLog;
     });
+
+    if (remotePatch) {
+      try {
+        await saveLiveStoreMe({
+          ...remotePatch,
+          ...(activityLabel ? { activityLabel } : {}),
+        });
+      } catch (err) {
+        console.warn('[Settings] Remote persist skipped:', err.message);
+      }
+    }
   };
 
   const handleShopifyConnected = async (patch) => {
@@ -82,11 +150,10 @@ export default function SettingsStudioView({
         ...prev,
         storeDetails: { ...prev.storeDetails, ...patch },
       }),
-      `Connected Shopify store (${patch.shopifyDomain})`
+      `Synced Shopify store (${patch.shopifyDomain || ''})`
     );
-    if (onSaveStore && patch.shopifyDomain) {
-      await onSaveStore({ storeDomain: patch.shopifyDomain });
-    }
+    await hydrateFromBackend();
+    await onSaveStore?.({ storeDomain: patch.shopifyDomain });
   };
 
   const handleShopifyDisconnect = async () => {
@@ -96,16 +163,37 @@ export default function SettingsStudioView({
         storeDetails: {
           ...prev.storeDetails,
           shopifyConnected: false,
-          adminApiToken: '',
-          storefrontApiToken: '',
+          adminTokenMasked: '',
+          storefrontTokenMasked: '',
         },
       }),
       'Disconnected Shopify store connection'
     );
+    await onSaveStore?.({ refreshOnly: true });
     setShopifyModalOpen(false);
   };
 
   return (
+    <div className="space-y-4">
+      {shopifyBanner && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm font-bold ${
+            shopifyBanner.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          <span>{shopifyBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setShopifyBanner(null)}
+            className="cursor-pointer rounded-lg px-2 py-0.5 text-xs underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
     <section className="dash-card-in grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left Settings Sub-Sidebar */}
       <aside className="lg:col-span-3 rounded-[1.5rem] border border-[#CFB37F]/40 bg-white p-2.5 shadow-xs space-y-1">
@@ -139,8 +227,15 @@ export default function SettingsStudioView({
             onNavigateTab={selectSubTab}
             onUpdateStoreDetails={(patch, logText) =>
               commitUpdate(
-                (prev) => ({ ...prev, storeDetails: { ...prev.storeDetails, ...patch } }),
-                logText
+                (prev) => {
+                  const nextStore = { ...prev.storeDetails, ...patch };
+                  return { ...prev, storeDetails: nextStore };
+                },
+                logText,
+                {
+                  moduleKey: 'business_details',
+                  configJson: { ...settings.storeDetails, ...patch },
+                }
               )
             }
           />
@@ -153,7 +248,11 @@ export default function SettingsStudioView({
             onUpdatePayments={(patch, logText) =>
               commitUpdate(
                 (prev) => ({ ...prev, paymentsConfig: { ...prev.paymentsConfig, ...patch } }),
-                logText
+                logText,
+                {
+                  moduleKey: 'payment_gateways',
+                  configJson: { ...settings.paymentsConfig, ...patch },
+                }
               )
             }
           />
@@ -165,7 +264,15 @@ export default function SettingsStudioView({
             onUpdateTaxes={(patch, logText) =>
               commitUpdate(
                 (prev) => ({ ...prev, taxesConfig: { ...prev.taxesConfig, ...patch } }),
-                logText
+                logText,
+                {
+                  originState: patch.originState,
+                  taxesIncluded: patch.taxesIncluded,
+                  taxOnShipping: patch.taxOnShipping,
+                  ...(patch.overrides !== undefined
+                    ? { moduleKey: 'tax_overrides', configJson: { overrides: patch.overrides } }
+                    : {}),
+                }
               )
             }
           />
@@ -176,75 +283,73 @@ export default function SettingsStudioView({
             integrations={settings.integrations}
             storeDetails={settings.storeDetails}
             onOpenShopifyConnect={() => setShopifyModalOpen(true)}
-            onUpdateIntegration={(itemId, patch, itemName) =>
-              commitUpdate(
+            onUpdateIntegration={(itemId, patch, itemName) => {
+              const nextItems = (settings.integrations.items || []).map((it) =>
+                it.id === itemId ? { ...it, ...patch } : it
+              );
+              return commitUpdate(
                 (prev) => ({
                   ...prev,
                   integrations: {
                     ...prev.integrations,
-                    items: (prev.integrations.items || []).map((it) =>
-                      it.id === itemId ? { ...it, ...patch } : it
-                    ),
+                    items: nextItems,
                   },
                 }),
-                `Updated integration: ${itemName}`
-              )
-            }
+                `Updated integration: ${itemName}`,
+                {
+                  moduleKey: 'integrations',
+                  configJson: { items: nextItems },
+                }
+              );
+            }}
           />
         )}
 
         {activeSubTab === 'api-keys' && (
           <ApiKeysTab
             apiKeys={settings.apiKeys || []}
-            onGenerateKey={(label) =>
-              commitUpdate(
-                (prev) => ({
-                  ...prev,
-                  apiKeys: [
-                    {
-                      id: `key-${Date.now()}`,
-                      label,
-                      publicKey: `ck_live_${Math.random().toString(36).slice(2, 14)}`,
-                      secretKey: `ck_sec_${Math.random().toString(36).slice(2, 18)}`,
-                      createdAt: new Date().toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      }),
-                    },
-                    ...(prev.apiKeys || []),
-                  ],
-                }),
-                `Generated API key (${label})`
-              )
-            }
-            onRevokeKey={(id) =>
+            onGenerateKey={async (label) => {
+              const res = await createStoreApiKey(label);
+              if (res?.apiKey) {
+                commitUpdate(
+                  (prev) => ({
+                    ...prev,
+                    apiKeys: [res.apiKey, ...(prev.apiKeys || [])],
+                  }),
+                  `Generated API key (${label})`
+                );
+              }
+            }}
+            onRevokeKey={async (id) => {
+              await revokeStoreApiKey(id);
               commitUpdate(
                 (prev) => ({
                   ...prev,
                   apiKeys: (prev.apiKeys || []).filter((k) => k.id !== id),
                 }),
                 'Revoked API key'
-              )
-            }
+              );
+            }}
           />
         )}
 
         {activeSubTab === 'billing' && (
           <BillingUsageTab
             billing={settings.billing}
-            onAddCredits={(amount) =>
-              commitUpdate(
-                (prev) => ({
-                  ...prev,
-                  billing: {
-                    ...prev.billing,
-                    creditsBalance: Number(prev.billing.creditsBalance || 0) + amount,
-                  },
-                }),
-                `Added ₹${amount} checkout credits`
-              )
-            }
+            onAddCredits={async (amount) => {
+              const res = await topUpStoreCredits(amount);
+              await hydrateFromBackend();
+              await onSaveStore?.({ refreshOnly: true });
+              if (res?.creditsBalance !== undefined) {
+                commitUpdate(
+                  (prev) => ({
+                    ...prev,
+                    billing: { ...prev.billing, creditsBalance: res.creditsBalance },
+                  }),
+                  `Added ₹${amount} checkout credits`
+                );
+              }
+            }}
           />
         )}
 
@@ -253,34 +358,28 @@ export default function SettingsStudioView({
             user={user}
             storeDetails={settings.storeDetails}
             teamUsers={settings.teamUsers || []}
-            onAddUser={(u) => {
-              const initials = u.name
-                .trim()
-                .split(/\s+/)
-                .map((w) => w[0])
-                .join('')
-                .slice(0, 2)
-                .toUpperCase();
-              commitUpdate(
-                (prev) => ({
-                  ...prev,
-                  teamUsers: [
-                    { id: `u-${Date.now()}`, initials, ...u, lastLogin: 'Never' },
-                    ...(prev.teamUsers || []),
-                  ],
-                }),
-                `Added team user (${u.email})`
-              );
+            onAddUser={async (u) => {
+              const res = await addStoreTeamMember(u);
+              if (res?.member) {
+                commitUpdate(
+                  (prev) => ({
+                    ...prev,
+                    teamUsers: [res.member, ...(prev.teamUsers || [])],
+                  }),
+                  `Added team user (${u.email})`
+                );
+              }
             }}
-            onDeleteUser={(id) =>
+            onDeleteUser={async (id) => {
+              await deleteStoreTeamMember(id);
               commitUpdate(
                 (prev) => ({
                   ...prev,
                   teamUsers: (prev.teamUsers || []).filter((u) => u.id !== id),
                 }),
                 'Removed team user'
-              )
-            }
+              );
+            }}
           />
         )}
 
@@ -308,5 +407,6 @@ export default function SettingsStudioView({
         />
       )}
     </section>
+    </div>
   );
 }
