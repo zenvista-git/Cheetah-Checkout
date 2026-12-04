@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import ArchedExtrudedText from '../components/ArchedExtrudedText';
 import DashboardSidebar, { SIDEBAR_ITEMS } from '../components/dashboard/DashboardSidebar';
+import DashboardErrorBoundary from '../components/dashboard/DashboardErrorBoundary';
 import {
   ConversionFunnelCard,
   NetSalesCard,
@@ -23,6 +24,11 @@ import {
 import CustomizationStudioView from '../components/customization/CustomizationStudioView';
 import RtoSuiteView from '../components/rto/RtoSuiteView';
 import SettingsStudioView from '../components/settings/SettingsStudioView';
+import AbandonedLedger from '../components/abandoned/AbandonedLedger';
+import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
+import CouponsLedger from '../components/coupons/CouponsLedger';
+import PaymentOffersLedger from '../components/offers/PaymentOffersLedger';
+import UpsellStudioView from '../components/upsell/UpsellStudioView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
 import ShippingProfilesView from '../components/shipping/ShippingProfilesView';
@@ -85,6 +91,8 @@ export default function DashboardPage() {
       setActiveTab('rto');
     } else if (location.pathname.startsWith('/dashboard/settings')) {
       setActiveTab('settings');
+    } else {
+      setActiveTab('dashboard');
     }
   }, [routeOrderId, routeCheckoutId, routeShippingProfileId, routeCustomTab, routeSettingsTab, location.pathname]);
 
@@ -336,6 +344,10 @@ export default function DashboardPage() {
             </div>
           )}
 
+          <DashboardErrorBoundary
+            resetKey={location.pathname}
+            onGoHome={() => handleSelectSidebarTab('dashboard')}
+          >
           {routeOrderId ? (
             <OrderDetailView
               orderKey={routeOrderId}
@@ -573,6 +585,7 @@ export default function DashboardPage() {
               onOpenCustomizationPayments={() => navigate('/dashboard/customization/payments')}
             />
           )}
+          </DashboardErrorBoundary>
         </main>
       </div>
     </div>
