@@ -29,6 +29,8 @@ import AbandonedLedger from '../components/abandoned/AbandonedLedger';
 import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
+import ShippingProfilesView from '../components/shipping/ShippingProfilesView';
+import ShippingZonesView from '../components/shipping/ShippingZonesView';
 import { useAuth } from '../context/AuthContext';
 import { fetchDashboardOverview } from '../services/dashboardApi';
 import { updateStoreSettings } from '../services/storesApi';
@@ -36,12 +38,13 @@ import { updateStoreSettings } from '../services/storesApi';
 export default function DashboardPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { orderId: routeOrderId, checkoutId: routeCheckoutId } = useParams();
+  const { orderId: routeOrderId, checkoutId: routeCheckoutId, profileId: routeShippingProfileId } = useParams();
   const { user, isAuthenticated, isLoading: authLoading, logout, refreshUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState(() => {
     if (routeOrderId || location.pathname.startsWith('/dashboard/orders')) return 'orders';
     if (routeCheckoutId || location.pathname.startsWith('/dashboard/abandoned')) return 'abandoned';
+    if (routeShippingProfileId || location.pathname.startsWith('/dashboard/shipping')) return 'shipping';
     return 'dashboard';
   });
   const [selectedOrderSummary, setSelectedOrderSummary] = useState(null);
@@ -60,8 +63,10 @@ export default function DashboardPage() {
       setActiveTab('orders');
     } else if (routeCheckoutId || location.pathname.startsWith('/dashboard/abandoned')) {
       setActiveTab('abandoned');
+    } else if (routeShippingProfileId || location.pathname.startsWith('/dashboard/shipping')) {
+      setActiveTab('shipping');
     }
-  }, [routeOrderId, routeCheckoutId, location.pathname]);
+  }, [routeOrderId, routeCheckoutId, routeShippingProfileId, location.pathname]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -102,6 +107,8 @@ export default function DashboardPage() {
       navigate('/dashboard/orders');
     } else if (tabId === 'abandoned') {
       navigate('/dashboard/abandoned');
+    } else if (tabId === 'shipping') {
+      navigate('/dashboard/shipping');
     } else if (location.pathname !== '/dashboard') {
       navigate('/dashboard');
     }
@@ -116,6 +123,10 @@ export default function DashboardPage() {
   const handleSelectAbandoned = (checkoutKey) => {
     const cleanKey = encodeURIComponent(String(checkoutKey).replace(/^#/, ''));
     navigate(`/dashboard/abandoned/${cleanKey}`);
+  };
+
+  const handleSelectShippingProfile = (profileId) => {
+    navigate(`/dashboard/shipping/profile/${encodeURIComponent(profileId)}`);
   };
 
   const handleSaveStore = async (payload) => {
@@ -243,7 +254,7 @@ export default function DashboardPage() {
         </header>
 
         <main className="mx-auto w-full max-w-[92rem] flex-1 px-5 sm:px-8 lg:px-10 py-7 sm:py-9 space-y-7">
-          {!routeOrderId && !routeCheckoutId && (
+          {!routeOrderId && !routeCheckoutId && !routeShippingProfileId && (
             <div className="flex flex-wrap items-end justify-between gap-4 pb-1">
               <div>
                 <div className="flex items-center gap-3">
@@ -308,6 +319,11 @@ export default function DashboardPage() {
               user={user}
               onBack={() => navigate('/dashboard/abandoned')}
               onSelectCheckout={(nextKey) => handleSelectAbandoned(nextKey)}
+            />
+          ) : routeShippingProfileId ? (
+            <ShippingZonesView
+              profileId={routeShippingProfileId}
+              onBack={() => navigate('/dashboard/shipping')}
             />
           ) : activeTab === 'dashboard' ? (
             <div className="space-y-7">
@@ -490,9 +506,11 @@ export default function DashboardPage() {
             />
           ) : activeTab === 'abandoned' ? (
             <AbandonedLedger onSelectCheckout={handleSelectAbandoned} />
+          ) : activeTab === 'shipping' ? (
+            <ShippingProfilesView onSelectProfile={handleSelectShippingProfile} />
           ) : activeTab === 'coupons' ? (
             <CouponsView coupons={cockpit.coupons} />
-          ) : ['shipping', 'offers', 'upsell', 'customization', 'rto'].includes(activeTab) ? (
+          ) : ['offers', 'upsell', 'customization', 'rto'].includes(activeTab) ? (
             <ModuleFeatureView activeTab={activeTab} cockpit={cockpit} />
           ) : (
             <SettingsView user={user} onSaveStore={handleSaveStore} />
