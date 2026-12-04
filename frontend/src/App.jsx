@@ -87,6 +87,7 @@ export default function App() {
           <Route path="/dashboard/upsell/collection" element={<DashboardPage />} />
           <Route path="/dashboard/customization" element={<DashboardPage />} />
           <Route path="/dashboard/customization/:customTab" element={<DashboardPage />} />
+          <Route path="/dashboard/rto-suite" element={<DashboardPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

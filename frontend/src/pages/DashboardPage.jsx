@@ -20,16 +20,14 @@ import {
   PaymentDonutCard,
   TopKpiRow,
 } from '../components/dashboard/DashboardCharts';
-import {
-  ModuleFeatureView,
-  SettingsView,
-} from '../components/dashboard/DashboardViews';
+import { SettingsView } from '../components/dashboard/DashboardViews';
 import AbandonedLedger from '../components/abandoned/AbandonedLedger';
 import AbandonedDetailView from '../components/abandoned/AbandonedDetailView';
 import CouponsLedger from '../components/coupons/CouponsLedger';
 import PaymentOffersLedger from '../components/offers/PaymentOffersLedger';
 import UpsellStudioView from '../components/upsell/UpsellStudioView';
 import CustomizationStudioView from '../components/customization/CustomizationStudioView';
+import RtoSuiteView from '../components/rto/RtoSuiteView';
 import OrdersLedger from '../components/orders/OrdersLedger';
 import OrderDetailView from '../components/orders/OrderDetailView';
 import ShippingProfilesView from '../components/shipping/ShippingProfilesView';
@@ -57,6 +55,7 @@ export default function DashboardPage() {
     if (location.pathname.startsWith('/dashboard/payment-offers')) return 'offers';
     if (location.pathname.startsWith('/dashboard/upsell')) return 'upsell';
     if (location.pathname.startsWith('/dashboard/customization')) return 'customization';
+    if (location.pathname.startsWith('/dashboard/rto-suite')) return 'rto';
     return 'dashboard';
   });
   const [selectedOrderSummary, setSelectedOrderSummary] = useState(null);
@@ -85,6 +84,8 @@ export default function DashboardPage() {
       setActiveTab('upsell');
     } else if (location.pathname.startsWith('/dashboard/customization')) {
       setActiveTab('customization');
+    } else if (location.pathname.startsWith('/dashboard/rto-suite')) {
+      setActiveTab('rto');
     }
   }, [routeOrderId, routeCheckoutId, routeShippingProfileId, routeCustomTab, location.pathname]);
 
@@ -137,6 +138,8 @@ export default function DashboardPage() {
       navigate('/dashboard/upsell/products');
     } else if (tabId === 'customization') {
       navigate('/dashboard/customization/general');
+    } else if (tabId === 'rto') {
+      navigate('/dashboard/rto-suite');
     } else if (location.pathname !== '/dashboard') {
       navigate('/dashboard');
     }
@@ -558,8 +561,8 @@ export default function DashboardPage() {
               }
               onChangeTab={(tab) => navigate(`/dashboard/customization/${tab}`)}
             />
-          ) : ['rto'].includes(activeTab) ? (
-            <ModuleFeatureView activeTab={activeTab} cockpit={cockpit} />
+          ) : activeTab === 'rto' ? (
+            <RtoSuiteView />
           ) : (
             <SettingsView user={user} onSaveStore={handleSaveStore} />
           )}
