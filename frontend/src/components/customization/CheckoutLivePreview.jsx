@@ -16,12 +16,13 @@ import {
 
 export default function CheckoutLivePreview({
   config,
+  shopifyContext,
   activeStepTab,
   previewDevice,
   onToggleDevice,
   onSelectStepTab,
 }) {
-  const [qty, setQty] = useState(2);
+  const [qty, setQty] = useState(1);
   const g = config.general;
   const stepCfg =
     activeStepTab === 'address'
@@ -31,7 +32,19 @@ export default function CheckoutLivePreview({
       : config.login;
 
   const isDesktop = previewDevice === 'desktop';
-  const subtotal = 1020.25 * qty;
+  const liveProd = shopifyContext?.sampleProduct;
+  const unitPrice = Number(liveProd?.price || 0);
+  const subtotal = unitPrice * qty;
+  const currencySymbol = shopifyContext?.currency === 'USD' ? '$' : '₹';
+  const formatPrice = (val) =>
+    `${currencySymbol}${Number(val || 0).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  const storeName = shopifyContext?.storeName || 'Your Store';
+  const liveCouponCode = shopifyContext?.sampleCouponCode || '';
+
   const visibleBanner = stepCfg.bannersEnabled
     ? (stepCfg.banners || []).find((b) => b.visible && b.text?.trim())
     : null;
@@ -53,29 +66,37 @@ export default function CheckoutLivePreview({
       return (
         <div key="Order Summary" className="rounded-xl border border-[#2B1600]/12 bg-white p-3 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-[#2B1600]">
-            <span>Order Summary • {qty} items</span>
-            <span className="font-mono">
-              ₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </span>
+            <span>Order Summary • {qty} {qty === 1 ? 'item' : 'items'}</span>
+            <span className="font-mono">{formatPrice(subtotal)}</span>
           </div>
 
           <div className="flex items-center justify-between gap-2 text-[0.6875rem]">
-            <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-lg bg-[#FAF8F4] border border-[#2B1600]/10 flex items-center justify-center font-mono text-[0.625rem] font-bold text-[#A76F2E]">
-                ZMS
-              </div>
-              <div>
-                <p className="font-semibold text-[#2B1600] leading-tight">Glass Perfume 50ml</p>
-                {g.showAdditionalProductDetails && (
-                  <p className="text-[0.625rem] text-[#2B1600]/55">Pack of 10 • Matte Cap</p>
+            <div className="flex items-center gap-2 min-w-0">
+              {liveProd?.imageUrl ? (
+                <img
+                  src={liveProd.imageUrl}
+                  alt={liveProd.title}
+                  className="h-8 w-8 shrink-0 rounded-lg border border-[#2B1600]/10 object-cover"
+                />
+              ) : (
+                <div className="h-8 w-8 shrink-0 rounded-lg bg-[#FAF8F4] border border-[#2B1600]/10 flex items-center justify-center font-mono text-[0.625rem] font-bold text-[#A76F2E]">
+                  {storeName.slice(0, 3).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="font-semibold text-[#2B1600] leading-tight truncate">
+                  {liveProd?.title || 'Shopify Store Product'}
+                </p>
+                {g.showAdditionalProductDetails && liveProd?.variantTitle && (
+                  <p className="text-[0.625rem] text-[#2B1600]/55 truncate">{liveProd.variantTitle}</p>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {g.showCompareAtPrice && (
+            <div className="flex items-center gap-2 shrink-0">
+              {g.showCompareAtPrice && liveProd?.compareAtPrice && (
                 <span className="line-through text-[0.625rem] text-[#2B1600]/40 font-mono">
-                  ₹{(subtotal * 1.15).toFixed(0)}
+                  {formatPrice(liveProd.compareAtPrice * qty)}
                 </span>
               )}
               {g.showQuantityChanger && (
@@ -117,7 +138,7 @@ export default function CheckoutLivePreview({
               {g.couponLayout === 'layout_2' ? (
                 <>
                   <p className="font-bold text-[#2B1600] text-[0.6875rem]">
-                    Save ₹120 with &lsquo;WELCOME5&rsquo;
+                    {liveCouponCode ? `Apply '${liveCouponCode}'` : 'Have a discount code?'}
                   </p>
                   <p className="text-[0.625rem] text-emerald-700">View all coupons ▸</p>
                 </>
@@ -248,7 +269,7 @@ export default function CheckoutLivePreview({
               </div>
               <div className="flex items-center rounded-lg border border-[#2B1600]/15 bg-[#FAF8F4] px-2.5 py-2 text-xs">
                 <span className="mr-2 font-mono font-bold text-[#2B1600]/70">+91</span>
-                <span className="font-mono text-[#2B1600]">98110 10042</span>
+                <span className="font-mono text-[#2B1600]/50">Enter 10-digit mobile</span>
               </div>
               <label className="flex items-center gap-2 text-[0.6875rem] text-[#2B1600]/70">
                 <input type="checkbox" readOnly checked className="h-3.5 w-3.5 accent-[#2B1600]" />
@@ -284,10 +305,10 @@ export default function CheckoutLivePreview({
               </div>
               <div className="rounded-lg border-2 border-[#2B1600] bg-[#FAF8F4] p-2.5 text-[0.6875rem] space-y-0.5">
                 <p className="font-bold text-[#2B1600]">
-                  Aadil Malik <span className="ml-1 rounded bg-white px-1.5 py-0.2 text-[0.5625rem]">Home</span>
+                  Customer Delivery Address <span className="ml-1 rounded bg-white px-1.5 py-0.2 text-[0.5625rem]">Saved</span>
                 </p>
-                <p className="text-[#2B1600]/70">3226 Sector 71, Mohali, Punjab - 160071</p>
-                <p className="font-mono text-[#2B1600]/65">+91 8899707008</p>
+                <p className="text-[#2B1600]/70">Auto-filled via 1-Click OTP lookup</p>
+                <p className="font-mono text-[#2B1600]/65">{storeName}</p>
               </div>
               {config.address.showAdditionalAddressLine && (
                 <div className="rounded-lg border border-dashed border-[#CFB37F] px-2.5 py-1.5 text-[0.625rem] text-[#A76F2E]">
@@ -308,6 +329,13 @@ export default function CheckoutLivePreview({
 
               {(config.payments.paymentMethods || []).filter((m) => m.visible).map((m) => {
                 const pmLayout = config.payments.paymentMethodLayout || 'layout_3';
+                const computedAmt =
+                  m.amt ||
+                  (m.code === 'PARTIAL COD' && shopifyContext?.partialCodEnabled
+                    ? formatPrice((subtotal * (shopifyContext.partialCodPct || 15)) / 100)
+                    : formatPrice(subtotal));
+                const computedBadge =
+                  m.badge || (m.prepaid && shopifyContext?.upiOfferBadge ? shopifyContext.upiOfferBadge : '');
 
                 if (pmLayout === 'layout_1') {
                   return (
@@ -338,9 +366,9 @@ export default function CheckoutLivePreview({
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="font-mono font-black text-emerald-700 text-[0.6875rem]">{m.amt}</p>
-                        {m.badge && (
-                          <p className="text-[0.5625rem] font-bold text-[#2B1600]/55">{m.badge}</p>
+                        <p className="font-mono font-black text-emerald-700 text-[0.6875rem]">{computedAmt}</p>
+                        {computedBadge && (
+                          <p className="text-[0.5625rem] font-bold text-[#2B1600]/55">{computedBadge}</p>
                         )}
                       </div>
                     </div>
@@ -355,11 +383,11 @@ export default function CheckoutLivePreview({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono font-black text-[#2B1600] text-[0.6875rem]">
-                          {m.amt}
+                          {computedAmt}
                         </span>
-                        {m.badge && (
+                        {computedBadge && (
                           <span className="inline-block rounded-full bg-emerald-100 px-1.5 py-0.5 text-[0.5625rem] font-bold text-emerald-800">
-                            {m.badge}
+                            {computedBadge}
                           </span>
                         )}
                       </div>

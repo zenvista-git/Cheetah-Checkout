@@ -94,9 +94,12 @@ export function createDefaultCustomization() {
   };
 }
 
-export async function fetchCustomization() {
-  const res = await apiRequest('/api/customization');
-  return res?.config || createDefaultCustomization();
+export function fetchCustomization() {
+  return apiRequest('/api/customization');
+}
+
+export function syncCustomizationFromShopify() {
+  return apiRequest('/api/customization/sync-shopify', { method: 'POST' });
 }
 
 export function saveCustomization(config) {

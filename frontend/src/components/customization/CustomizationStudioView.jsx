@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Check, Paintbrush, RotateCcw, Save } from 'lucide-react';
+import { Check, Paintbrush, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import {
   createDefaultCustomization,
   fetchCustomization,
   resetCustomization,
   saveCustomization,
+  syncCustomizationFromShopify,
 } from '../../services/customizationApi';
 import CheckoutLivePreview from './CheckoutLivePreview';
 import { GeneralTabPanel, StepConfigTabPanel } from './CustomizationSubTabs';
@@ -19,8 +20,10 @@ const TABS = [
 export default function CustomizationStudioView({ initialTab = 'general', onChangeTab }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [config, setConfig] = useState(() => createDefaultCustomization());
+  const [shopifyContext, setShopifyContext] = useState(null);
   const [previewDevice, setPreviewDevice] = useState('mobile'); // 'mobile' | 'desktop'
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
   useEffect(() => {
@@ -30,8 +33,10 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
   useEffect(() => {
     let active = true;
     fetchCustomization()
-      .then((cfg) => {
-        if (active && cfg) setConfig(cfg);
+      .then((res) => {
+        if (!active) return;
+        if (res?.config) setConfig(res.config);
+        if (res?.shopifyContext) setShopifyContext(res.shopifyContext);
       })
       .catch(() => {});
     return () => {
@@ -49,6 +54,22 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
       ...prev,
       [sectionKey]: { ...prev[sectionKey], ...patch },
     }));
+  };
+
+  const handleSyncShopify = async () => {
+    setSyncing(true);
+    try {
+      const res = await syncCustomizationFromShopify();
+      if (res?.config) setConfig(res.config);
+      if (res?.shopifyContext) setShopifyContext(res.shopifyContext);
+      setSavedNotice('Synced store logo, brand colors & active Shopify theme!');
+      setTimeout(() => setSavedNotice(''), 3000);
+    } catch (err) {
+      setSavedNotice(err.message || 'Could not sync Shopify brand assets.');
+      setTimeout(() => setSavedNotice(''), 3000);
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const handleSave = async () => {
@@ -93,6 +114,13 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
               </button>
             ))}
           </div>
+
+          {shopifyContext?.activeThemeName && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.6875rem] font-bold text-emerald-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+              Shopify Theme: {shopifyContext.activeThemeName}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -101,6 +129,17 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
               <Check className="h-3.5 w-3.5" />
               {savedNotice}
             </span>
+          )}
+          {shopifyContext?.connected && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleSyncShopify}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-[#FAF8F4] px-3.5 py-2 text-xs font-bold text-[#2B1600] hover:bg-white disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-[#A76F2E] ${syncing ? 'animate-spin' : ''}`} />
+              <span>{syncing ? 'Syncing...' : 'Sync Shopify Brand'}</span>
+            </button>
           )}
           <button
             type="button"
@@ -157,12 +196,13 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
         <div className={previewDevice === 'desktop' ? 'xl:col-span-6' : 'xl:col-span-4'}>
           <CheckoutLivePreview
             config={config}
+            shopifyContext={shopifyContext}
             activeStepTab={activeTab}
             previewDevice={previewDevice}
             onToggleDevice={() =>
               setPreviewDevice((d) => (d === 'mobile' ? 'desktop' : 'mobile'))
             }
-            onSelectStepTab={(tabId) => handleSelectTab(tabId)}
+            onSelectStepTab={handleSelectTab}
           />
         </div>
       </div>

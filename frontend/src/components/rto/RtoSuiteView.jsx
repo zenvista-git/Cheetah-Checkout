@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  FileDown,
   FileUp,
   FolderKanban,
   MapPin,
   Plus,
+  RefreshCw,
   Save,
   Search,
   ShieldCheck,
@@ -14,8 +16,11 @@ import {
 } from 'lucide-react';
 import {
   createDefaultRtoConfig,
+  fetchAwbSampleCsv,
   fetchRtoConfig,
   saveRtoConfig,
+  searchRtoCustomers,
+  syncRtoCollections,
   uploadAwbSyncCsv,
 } from '../../services/rtoApi';
 
@@ -50,12 +55,19 @@ const PARTIAL_MODES = [
 export default function RtoSuiteView() {
   const [config, setConfig] = useState(() => createDefaultRtoConfig());
   const [collectionsPool, setCollectionsPool] = useState([]);
+  const [shopifyConnected, setShopifyConnected] = useState(false);
   const [codTab, setCodTab] = useState('collections'); // 'collections' | 'pincodes' | 'users'
   const [collectionSearch, setCollectionSearch] = useState('');
   const [browseCollectionsOpen, setBrowseCollectionsOpen] = useState(false);
+  const [syncingCols, setSyncingCols] = useState(false);
+
   const [phoneInput, setPhoneInput] = useState('');
   const [phoneError, setPhoneError] = useState('');
+  const [customerResults, setCustomerResults] = useState([]);
+  const [searchingCustomers, setSearchingCustomers] = useState(false);
+
   const [saving, setSaving] = useState(false);
+  const [syncingAwb, setSyncingAwb] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
   useEffect(() => {
@@ -63,6 +75,7 @@ export default function RtoSuiteView() {
     fetchRtoConfig()
       .then((res) => {
         if (!active) return;
+        setShopifyConnected(Boolean(res?.shopifyConnected));
         if (res?.config) setConfig(res.config);
         if (Array.isArray(res?.collections)) setCollectionsPool(res.collections);
       })
@@ -71,6 +84,29 @@ export default function RtoSuiteView() {
       active = false;
     };
   }, []);
+
+  // Debounced live Shopify customer lookup inside Users tab
+  useEffect(() => {
+    if (codTab !== 'users' || !shopifyConnected) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      setSearchingCustomers(true);
+      searchRtoCustomers(phoneInput.trim())
+        .then((res) => {
+          if (active && Array.isArray(res?.customers)) {
+            setCustomerResults(res.customers);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setSearchingCustomers(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [codTab, phoneInput, shopifyConnected]);
 
   const awbFileRef = useRef(null);
   const pinFileRef = useRef(null);
@@ -97,13 +133,55 @@ export default function RtoSuiteView() {
   const handleAwbUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const csvText = await file.text();
-    const res = await uploadAwbSyncCsv({ fileName: file.name, csvText });
-    if (res?.config) setConfig(res.config);
-    setSavedNotice(
-      `AWB CSV processed: ${res?.summary?.syncedOnShopify || 0} synced to Shopify, ${res?.summary?.parsed || 0} rows parsed.`
-    );
-    setTimeout(() => setSavedNotice(''), 3500);
+    setSyncingAwb(true);
+    try {
+      const csvText = await file.text();
+      const res = await uploadAwbSyncCsv({ fileName: file.name, csvText });
+      if (res?.config) setConfig(res.config);
+      const sum = res?.summary || {};
+      setSavedNotice(
+        `AWB synced: ${sum.createdFulfillments || 0} fulfilled, ${sum.updatedTracking || 0} tracking updated, ${sum.skipped || 0} skipped.`
+      );
+      setTimeout(() => setSavedNotice(''), 4000);
+    } catch (err) {
+      setSavedNotice(err.message || 'AWB CSV upload failed.');
+      setTimeout(() => setSavedNotice(''), 4000);
+    } finally {
+      setSyncingAwb(false);
+    }
+  };
+
+  const handleDownloadSampleAwb = async () => {
+    try {
+      const res = await fetchAwbSampleCsv();
+      const csv = res?.csv || 'order_number,awb_number,carrier\n#1001,AWB1000201,Delhivery';
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sample-awb-sync.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore download errors
+    }
+  };
+
+  const handleSyncCollections = async () => {
+    setSyncingCols(true);
+    try {
+      const res = await syncRtoCollections();
+      if (Array.isArray(res?.collections)) {
+        setCollectionsPool(res.collections);
+        setSavedNotice(`Synced ${res.collections.length} Shopify collections.`);
+        setTimeout(() => setSavedNotice(''), 2500);
+      }
+    } catch (err) {
+      setSavedNotice(err.message || 'Failed to sync Shopify collections.');
+      setTimeout(() => setSavedNotice(''), 2500);
+    } finally {
+      setSyncingCols(false);
+    }
   };
 
   const handlePinCsvUpload = async (e) => {
@@ -118,10 +196,18 @@ export default function RtoSuiteView() {
           .filter((s) => /^\d{6}$/.test(s))
       )
     );
-    patchSection('codAvailability', {
-      pincodeFileName: file.name,
-      blockedPincodes: pins.length ? pins : config.codAvailability.blockedPincodes,
-    });
+    const nextConfig = {
+      ...config,
+      codAvailability: {
+        ...config.codAvailability,
+        pincodeFileName: file.name,
+        blockedPincodes: pins,
+      },
+    };
+    setConfig(nextConfig);
+    await saveRtoConfig(nextConfig);
+    setSavedNotice(`Uploaded & saved ${pins.length} PIN codes!`);
+    setTimeout(() => setSavedNotice(''), 2500);
   };
 
   const handleDownloadSamplePins = () => {
@@ -228,13 +314,19 @@ export default function RtoSuiteView() {
             <div>
               <p className="text-xs sm:text-sm font-bold text-[#2B1600]">
                 {config.awbSync.lastFileName
-                  ? `${config.awbSync.lastFileName} • ${config.awbSync.syncedRows} AWBs synced`
+                  ? `${config.awbSync.lastFileName} • ${config.awbSync.syncedRows} AWBs synced to Shopify`
                   : 'Upload your AWB CSV file'}
               </p>
               <p className="text-[0.6875rem] text-[#2B1600]/55">
                 {config.awbSync.lastSyncedAt
-                  ? `Last synced at ${config.awbSync.lastSyncedAt}`
-                  : 'Drag and drop or click to upload from your computer. Max size 10MB.'}
+                  ? `Last synced at ${config.awbSync.lastSyncedAt}${
+                      config.awbSync.lastSummary
+                        ? ` (${config.awbSync.lastSummary.createdFulfillments || 0} fulfilled, ${
+                            config.awbSync.lastSummary.updatedTracking || 0
+                          } updated, ${config.awbSync.lastSummary.skipped || 0} skipped)`
+                        : ''
+                    }`
+                  : 'Columns: order_number, awb_number, carrier. Pushes tracking directly to Shopify Orders.'}
               </p>
             </div>
           </div>
@@ -246,14 +338,29 @@ export default function RtoSuiteView() {
             onChange={handleAwbUpload}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => awbFileRef.current?.click()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-white px-4 py-2 text-xs font-bold text-[#2B1600] transition-all hover:bg-[#2B1600] hover:text-[#CFB37F]"
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            <span>Browse Files</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadSampleAwb}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2B1600]/15 bg-white px-3.5 py-2 text-xs font-bold text-[#2B1600] hover:border-[#CFB37F]"
+            >
+              <FileDown className="h-3.5 w-3.5 text-[#A76F2E]" />
+              <span>Sample CSV</span>
+            </button>
+            <button
+              type="button"
+              disabled={syncingAwb}
+              onClick={() => awbFileRef.current?.click()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-white px-4 py-2 text-xs font-bold text-[#2B1600] transition-all hover:bg-[#2B1600] hover:text-[#CFB37F] disabled:opacity-50"
+            >
+              {syncingAwb ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileUp className="h-3.5 w-3.5" />
+              )}
+              <span>{syncingAwb ? 'Syncing to Shopify...' : 'Browse Files'}</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -357,8 +464,19 @@ export default function RtoSuiteView() {
                   onClick={() => setBrowseCollectionsOpen(true)}
                   className="cursor-pointer rounded-xl border border-[#CFB37F] bg-white px-4 py-2 text-xs font-bold text-[#2B1600] hover:bg-[#2B1600] hover:text-[#CFB37F]"
                 >
-                  Browse
+                  Browse ({collectionsPool.length})
                 </button>
+                {shopifyConnected && (
+                  <button
+                    type="button"
+                    disabled={syncingCols}
+                    onClick={handleSyncCollections}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2B1600]/15 bg-[#FAF8F4] px-3.5 py-2 text-xs font-bold text-[#2B1600] hover:border-[#CFB37F] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 text-[#A76F2E] ${syncingCols ? 'animate-spin' : ''}`} />
+                    <span>{syncingCols ? 'Syncing...' : 'Sync Shopify'}</span>
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2 pt-1">
@@ -507,6 +625,48 @@ export default function RtoSuiteView() {
                 </button>
               </div>
               {phoneError && <p className="text-xs font-semibold text-rose-600">{phoneError}</p>}
+
+              {shopifyConnected && (searchingCustomers || customerResults.length > 0) && (
+                <div className="rounded-xl border border-[#CFB37F]/45 bg-[#FAF8F4]/70 p-3 max-w-xl space-y-2">
+                  <div className="flex items-center justify-between text-[0.6875rem] font-bold uppercase tracking-wider text-[#A76F2E]">
+                    <span>Shopify Store Customers</span>
+                    {searchingCustomers && <RefreshCw className="h-3 w-3 animate-spin" />}
+                  </div>
+                  <div className="max-h-40 overflow-y-auto space-y-1.5">
+                    {customerResults.map((cust) => {
+                      const targetVal = cust.phone || cust.email || cust.name;
+                      const alreadyBlocked = (cod.blockedUsers || []).includes(targetVal);
+                      return (
+                        <div
+                          key={cust.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#2B1600]/10 bg-white px-3 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#2B1600] truncate">{cust.name}</p>
+                            <p className="font-mono text-[0.6875rem] text-[#2B1600]/60 truncate">
+                              {cust.phone || cust.email || 'No contact'} • {cust.ordersCount} orders
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={alreadyBlocked || !targetVal}
+                            onClick={() => {
+                              if (targetVal && !alreadyBlocked) {
+                                patchSection('codAvailability', {
+                                  blockedUsers: [...(cod.blockedUsers || []), targetVal],
+                                });
+                              }
+                            }}
+                            className="shrink-0 cursor-pointer rounded-lg border border-[#CFB37F] px-2.5 py-1 text-[0.6875rem] font-bold text-[#2B1600] hover:bg-[#2B1600] hover:text-[#CFB37F] disabled:opacity-45"
+                          >
+                            {alreadyBlocked ? 'Added' : '+ Add'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2 pt-1">
                 {(cod.blockedUsers || []).map((ph) => (
@@ -668,20 +828,28 @@ export default function RtoSuiteView() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="p-4 space-y-2 bg-[#FAF8F4]/50">
-                {filteredPool.map((c) => {
-                  const selected = (cod.blockedCollections || []).includes(c.title);
-                  return (
-                    <label
-                      key={c.id}
-                      onClick={() => toggleCollectionItem(c.title)}
-                      className="flex cursor-pointer items-center justify-between rounded-xl border border-[#2B1600]/10 bg-white px-3.5 py-2.5 text-xs font-bold text-[#2B1600] hover:border-[#CFB37F]"
-                    >
-                      <span>{c.title}</span>
-                      <span className="font-mono text-[#A76F2E]">{selected ? 'Selected ✓' : `${c.count} items`}</span>
-                    </label>
-                  );
-                })}
+              <div className="p-4 space-y-2 max-h-[60vh] overflow-y-auto bg-[#FAF8F4]/50">
+                {filteredPool.length === 0 ? (
+                  <p className="py-6 text-center text-xs font-bold text-[#2B1600]/60">
+                    {shopifyConnected
+                      ? 'No Shopify collections match your search.'
+                      : 'Connect your Shopify store in Settings to load collections.'}
+                  </p>
+                ) : (
+                  filteredPool.map((c) => {
+                    const selected = (cod.blockedCollections || []).includes(c.title);
+                    return (
+                      <label
+                        key={c.id}
+                        onClick={() => toggleCollectionItem(c.title)}
+                        className="flex cursor-pointer items-center justify-between rounded-xl border border-[#2B1600]/10 bg-white px-3.5 py-2.5 text-xs font-bold text-[#2B1600] hover:border-[#CFB37F]"
+                      >
+                        <span>{c.title}</span>
+                        <span className="font-mono text-[#A76F2E]">{selected ? 'Selected ✓' : `${c.count} items`}</span>
+                      </label>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>,

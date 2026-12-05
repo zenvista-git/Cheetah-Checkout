@@ -6,6 +6,7 @@ export function createDefaultRtoConfig() {
       lastFileName: '',
       syncedRows: 0,
       lastSyncedAt: '',
+      lastSummary: null,
     },
     codAvailability: {
       collectionFilteringEnabled: false,
@@ -38,6 +39,19 @@ export function saveRtoConfig(config) {
     method: 'PUT',
     body: config,
   });
+}
+
+export function syncRtoCollections() {
+  return apiRequest('/api/rto/collections/sync', { method: 'POST' });
+}
+
+export function searchRtoCustomers(q = '') {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+  return apiRequest(`/api/rto/customers${qs}`);
+}
+
+export function fetchAwbSampleCsv() {
+  return apiRequest('/api/rto/awb-sample');
 }
 
 export function uploadAwbSyncCsv({ fileName, csvText }) {

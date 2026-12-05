@@ -246,7 +246,7 @@ export function GeneralTabPanel({ data, onChange }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[
             { id: 'layout_1', title: 'Layout 1', sub: 'Compact Coupons bar' },
-            { id: 'layout_2', title: 'Layout 2', sub: "Save ₹120 with 'WELCOME5' + Apply" },
+            { id: 'layout_2', title: 'Layout 2', sub: 'Featured active coupon + instant Apply' },
           ].map((l) => (
             <button
               key={l.id}
