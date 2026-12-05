@@ -14,6 +14,7 @@ import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import DashboardPage from './pages/DashboardPage';
+import StorefrontCheckoutPage from './pages/StorefrontCheckoutPage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -73,6 +74,8 @@ export default function App() {
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ForgotPasswordPage />} />
+          <Route path="/checkout" element={<StorefrontCheckoutPage />} />
+          <Route path="/checkout/:shop" element={<StorefrontCheckoutPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/dashboard/orders" element={<DashboardPage />} />
           <Route path="/dashboard/orders/:orderId" element={<DashboardPage />} />

@@ -1,0 +1,61 @@
+{%- if block.settings.enable_checkout -%}
+  <script>
+    window.CheetahCheckoutConfig = {
+      enabled: true,
+      shop: {{ shop.permanent_domain | json }},
+      apiBase: {{ block.settings.api_base_url | strip | json }},
+      interceptCart: {{ block.settings.intercept_cart | json }},
+      interceptBuyNow: {{ block.settings.intercept_buy_now | json }},
+      primaryColor: {{ block.settings.primary_color | json }}
+    };
+  </script>
+  {% assign cc_api_base = block.settings.api_base_url | strip %}
+  {% if cc_api_base != blank %}
+    <script
+      src="{{ cc_api_base }}/api/checkout/launcher.js?shop={{ shop.permanent_domain | url_encode }}"
+      defer="defer"
+    ></script>
+  {% else %}
+    <script src="{{ 'cheetah-launcher.js' | asset_url }}" defer="defer"></script>
+  {% endif %}
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Cheetah 1-Click Checkout",
+  "target": "body",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "enable_checkout",
+      "label": "Enable CheetahCheckout 1-Click Drawer",
+      "default": true
+    },
+    {
+      "type": "text",
+      "id": "api_base_url",
+      "label": "CheetahCheckout Backend URL (HTTPS)",
+      "default": "https://checkout.cheetahcheckout.in",
+      "info": "Your CheetahCheckout backend origin serving /api/checkout/*"
+    },
+    {
+      "type": "checkbox",
+      "id": "intercept_cart",
+      "label": "Replace Cart Checkout button with 1-Click Drawer",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "intercept_buy_now",
+      "label": "Replace Product Buy Now button with 1-Click Drawer",
+      "default": true
+    },
+    {
+      "type": "color",
+      "id": "primary_color",
+      "label": "Fallback Accent Color",
+      "default": "#2B1600"
+    }
+  ]
+}
+{% endschema %}

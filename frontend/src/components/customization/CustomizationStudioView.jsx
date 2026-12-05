@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Paintbrush, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Paintbrush, RefreshCw, RotateCcw, Save, Zap } from 'lucide-react';
 import {
   createDefaultCustomization,
   fetchCustomization,
@@ -131,15 +132,24 @@ export default function CustomizationStudioView({ initialTab = 'general', onChan
             </span>
           )}
           {shopifyContext?.connected && (
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={handleSyncShopify}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-[#FAF8F4] px-3.5 py-2 text-xs font-bold text-[#2B1600] hover:bg-white disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#A76F2E] ${syncing ? 'animate-spin' : ''}`} />
-              <span>{syncing ? 'Syncing...' : 'Sync Shopify Brand'}</span>
-            </button>
+            <>
+              <Link
+                to={`/checkout/${encodeURIComponent(shopifyContext.shopifyDomain || '')}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Test Live 1-Click Drawer</span>
+              </Link>
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={handleSyncShopify}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-[#FAF8F4] px-3.5 py-2 text-xs font-bold text-[#2B1600] hover:bg-white disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[#A76F2E] ${syncing ? 'animate-spin' : ''}`} />
+                <span>{syncing ? 'Syncing...' : 'Sync Shopify Brand'}</span>
+              </button>
+            </>
           )}
           <button
             type="button"

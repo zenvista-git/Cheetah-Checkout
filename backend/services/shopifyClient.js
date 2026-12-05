@@ -347,26 +347,7 @@ async function rotateAndPersistToken(store, currentBundle) {
   return promise;
 }
 
-export async function getShopifyClientForUser(userId) {
-  if (!supabase || !userId) {
-    throw new AppError('Authentication or database unavailable.', {
-      statusCode: 500,
-      code: 'SHOPIFY_CONTEXT_UNAVAILABLE',
-    });
-  }
-
-  const { data: store, error } = await supabase
-    .from('stores')
-    .select('*')
-    .eq('owner_user_id', userId)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    throw error;
-  }
-
+export async function buildShopifyClientForStore(store) {
   if (!store || !store.shopify_connected || !store.shopify_access_token_enc) {
     throw new AppError('Shopify store is not connected yet. Connect your store in Settings.', {
       statusCode: 400,
@@ -404,4 +385,270 @@ export async function getShopifyClientForUser(userId) {
     graphql: (query, variables) =>
       withAutoRefresh((tok) => shopifyGraphqlRequest({ shop, accessToken: tok, query, variables })),
   };
+}
+
+export async function resolvePublicStoreByIdentifier(shopOrId = '') {
+  if (!supabase) {
+    throw new AppError('Database unavailable.', {
+      statusCode: 500,
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
+  }
+  const raw = String(shopOrId || '').trim().toLowerCase();
+  if (!raw) {
+    throw new AppError('Store identifier (shop or storeId) is required.', {
+      statusCode: 400,
+      code: 'STORE_IDENTIFIER_REQUIRED',
+    });
+  }
+
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+  if (isUuid) {
+    const { data, error } = await supabase
+      .from('stores')
+      .select('*')
+      .eq('id', raw)
+      .eq('is_active', true)
+      .maybeSingle();
+    if (error) throw error;
+    if (data) return data;
+  }
+
+  const cleanHost = raw.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
+  const candidates = new Set([cleanHost]);
+  if (!cleanHost.includes('.')) {
+    candidates.add(`${cleanHost}.myshopify.com`);
+  }
+
+  for (const cand of candidates) {
+    const { data: byShopify } = await supabase
+      .from('stores')
+      .select('*')
+      .eq('shopify_domain', cand)
+      .eq('is_active', true)
+      .order('shopify_connected', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (byShopify) return byShopify;
+
+    const { data: byCustom } = await supabase
+      .from('stores')
+      .select('*')
+      .eq('custom_domain', cand)
+      .eq('is_active', true)
+      .order('shopify_connected', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (byCustom) return byCustom;
+  }
+
+  throw new AppError(`Store "${raw}" is not registered on CheetahCheckout.`, {
+    statusCode: 404,
+    code: 'STORE_NOT_FOUND',
+  });
+}
+
+export async function getShopifyClientByShop(shopOrId) {
+  const store = await resolvePublicStoreByIdentifier(shopOrId);
+  return buildShopifyClientForStore(store);
+}
+
+export async function getShopifyClientForUser(userId) {
+  if (!supabase || !userId) {
+    throw new AppError('Authentication or database unavailable.', {
+      statusCode: 500,
+      code: 'SHOPIFY_CONTEXT_UNAVAILABLE',
+    });
+  }
+
+  const { data: store, error } = await supabase
+    .from('stores')
+    .select('*')
+    .eq('owner_user_id', userId)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return buildShopifyClientForStore(store);
+}
+
+export async function listStoreScriptTags(userId) {
+  const cfg = getShopifyEnvConfig();
+  const client = await getShopifyClientForUser(userId);
+  const data = await client.graphql(`
+    query ListScriptTags {
+      scriptTags(first: 25) {
+        edges {
+          node {
+            id
+            src
+            displayScope
+            cache
+            createdAt
+          }
+        }
+      }
+    }
+  `);
+  const tags = (data?.scriptTags?.edges || []).map((e) => e.node);
+  const cheetahTag = tags.find((t) => String(t.src || '').includes('/api/checkout/launcher.js')) || null;
+  const themeEditorUrl = `https://${client.shop}/admin/themes/current/editor?context=apps&activateAppId=${encodeURIComponent(
+    `${cfg.clientId}/cheetah_launcher`
+  )}`;
+  return { tags, cheetahTag, shop: client.shop, themeEditorUrl };
+}
+
+export async function installStoreScriptTag(userId, { scriptUrl } = {}) {
+  const cfg = getShopifyEnvConfig();
+  const client = await getShopifyClientForUser(userId);
+  const themeEditorUrl = `https://${client.shop}/admin/themes/current/editor?context=apps&activateAppId=${encodeURIComponent(
+    `${cfg.clientId}/cheetah_launcher`
+  )}`;
+
+  let targetUrl = String(
+    scriptUrl || `${cfg.appUrl}/api/checkout/launcher.js?shop=${encodeURIComponent(client.shop)}`
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  if (targetUrl && !targetUrl.includes('/api/checkout/launcher.js')) {
+    targetUrl = `${targetUrl}/api/checkout/launcher.js?shop=${encodeURIComponent(client.shop)}`;
+  }
+
+  if (!targetUrl.startsWith('https://')) {
+    return {
+      supported: false,
+      reason: 'THEME_APP_EXTENSION_REQUIRED',
+      alreadyInstalled: false,
+      scriptTag: null,
+      shop: client.shop,
+      themeEditorUrl,
+      message: 'Opening Shopify Theme App Embeds — toggle Cheetah 1-Click Checkout ON and click Save.',
+    };
+  }
+
+  const existing = await listStoreScriptTags(userId);
+  if (existing.cheetahTag && existing.cheetahTag.src === targetUrl) {
+    return { alreadyInstalled: true, scriptTag: existing.cheetahTag, shop: client.shop };
+  }
+
+  // Remove outdated Cheetah ScriptTags before creating a clean one
+  for (const tag of existing.tags) {
+    if (String(tag.src || '').includes('/api/checkout/launcher.js')) {
+      await client.graphql(
+        `mutation DeleteOldScriptTag($id: ID!) {
+          scriptTagDelete(id: $id) { deletedScriptTagId userErrors { message } }
+        }`,
+        { id: tag.id }
+      );
+    }
+  }
+
+  const res = await client.graphql(
+    `mutation InstallCheetahScriptTag($input: ScriptTagInput!) {
+      scriptTagCreate(input: $input) {
+        scriptTag {
+          id
+          src
+          displayScope
+          cache
+          createdAt
+        }
+        userErrors { field message }
+      }
+    }`,
+    {
+      input: {
+        src: targetUrl,
+        displayScope: 'ONLINE_STORE',
+        cache: false,
+      },
+    }
+  );
+
+  const errs = res?.scriptTagCreate?.userErrors || [];
+  if (errs.length > 0) {
+    const errText = errs.map((e) => e.message).join('; ');
+    if (errText.toLowerCase().includes('theme app extension')) {
+      return {
+        supported: false,
+        reason: 'THEME_APP_EXTENSION_REQUIRED',
+        alreadyInstalled: false,
+        scriptTag: null,
+        shop: client.shop,
+        themeEditorUrl,
+        message:
+          'Opening Shopify Theme App Embeds — enable "Cheetah 1-Click Checkout" and click Save.',
+      };
+    }
+    throw new AppError(errText, {
+      statusCode: 400,
+      code: 'SHOPIFY_SCRIPTTAG_ERROR',
+    });
+  }
+
+  return {
+    supported: true,
+    alreadyInstalled: false,
+    scriptTag: res?.scriptTagCreate?.scriptTag || null,
+    shop: client.shop,
+  };
+}
+
+export async function registerDefaultScriptTag({ shop, accessToken }) {
+  const cfg = getShopifyEnvConfig();
+  if (!cfg.appUrl.startsWith('https://')) {
+    return { installed: false, skippedReason: 'APP_URL is not HTTPS' };
+  }
+
+  try {
+    const cleanShop = normalizeShopDomain(shop);
+    const targetUrl = `${cfg.appUrl}/api/checkout/launcher.js?shop=${encodeURIComponent(cleanShop)}`;
+    const res = await shopifyGraphqlRequest({
+      shop: cleanShop,
+      accessToken,
+      query: `mutation AutoInstallScriptTag($input: ScriptTagInput!) {
+        scriptTagCreate(input: $input) {
+          scriptTag { id src }
+          userErrors { message }
+        }
+      }`,
+      variables: {
+        input: {
+          src: targetUrl,
+          displayScope: 'ONLINE_STORE',
+          cache: false,
+        },
+      },
+    });
+    const tag = res?.scriptTagCreate?.scriptTag;
+    return { installed: Boolean(tag), scriptTag: tag || null, skippedReason: null };
+  } catch (err) {
+    console.warn('[shopifyClient] Auto ScriptTag install skipped:', err.message);
+    return { installed: false, skippedReason: err.message };
+  }
+}
+
+export async function uninstallStoreScriptTag(userId) {
+  const client = await getShopifyClientForUser(userId);
+  const existing = await listStoreScriptTags(userId);
+  let removed = 0;
+
+  for (const tag of existing.tags) {
+    if (String(tag.src || '').includes('/api/checkout/launcher.js')) {
+      await client.graphql(
+        `mutation RemoveCheetahScriptTag($id: ID!) {
+          scriptTagDelete(id: $id) { deletedScriptTagId userErrors { message } }
+        }`,
+        { id: tag.id }
+      );
+      removed += 1;
+    }
+  }
+
+  return { removed, shop: client.shop };
 }

@@ -8,7 +8,11 @@ import {
   exchangeCodeForAccessToken,
   fetchShopifyShopProfile,
   getShopifyClientForUser,
+  installStoreScriptTag,
+  listStoreScriptTags,
+  registerDefaultScriptTag,
   registerDefaultWebhooks,
+  uninstallStoreScriptTag,
 } from '../services/shopifyClient.js';
 import {
   encryptToken,
@@ -114,10 +118,11 @@ router.get(
       });
       const { accessToken, refreshToken, expiresIn, refreshTokenExpiresIn, scope } = tokenData;
 
-      const [shopProfile, storefrontToken, webhookResult] = await Promise.all([
+      const [shopProfile, storefrontToken, webhookResult, scriptTagResult] = await Promise.all([
         fetchShopifyShopProfile({ shop: cleanShop, accessToken }),
         ensureStorefrontAccessToken({ shop: cleanShop, accessToken }),
         registerDefaultWebhooks({ shop: cleanShop, accessToken }),
+        registerDefaultScriptTag({ shop: cleanShop, accessToken }),
       ]);
 
       const { data: existingStore, error: lookupErr } = await supabase
@@ -192,6 +197,7 @@ router.get(
             scopes: scope,
             webhooksRegistered: webhookResult.registered,
             webhooksSkipped: webhookResult.skippedReason,
+            scriptTagInstalled: scriptTagResult.installed,
             adminTokenMasked: maskSecretToken(accessToken, 'shpat_'),
           },
         });
@@ -289,6 +295,78 @@ router.post(
       success: true,
       store: sanitizeStoreForClient(updated),
     });
+  })
+);
+
+// GET /api/shopify/script-tag — Check live CheetahCheckout ScriptTag installation status on Shopify
+router.get(
+  '/script-tag',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const cfg = getShopifyEnvConfig();
+    const store = await ensureMerchantStore(req.user);
+    if (!store?.shopify_connected) {
+      return res.json({
+        success: true,
+        shopifyConnected: false,
+        installed: false,
+        scriptTag: null,
+        recommendedScriptUrl: `${cfg.appUrl}/api/checkout/launcher.js`,
+      });
+    }
+
+    const result = await listStoreScriptTags(req.user.id);
+    return res.json({
+      success: true,
+      shopifyConnected: true,
+      installed: Boolean(result.cheetahTag),
+      scriptTag: result.cheetahTag,
+      allScriptTagsCount: result.tags.length,
+      themeEditorUrl: result.themeEditorUrl,
+      recommendedScriptUrl: `${cfg.appUrl}/api/checkout/launcher.js?shop=${encodeURIComponent(result.shop)}`,
+      isHttpsAppUrl: cfg.appUrl.startsWith('https://'),
+    });
+  })
+);
+
+// POST /api/shopify/script-tag/install — Install 1-Click Checkout ScriptTag onto merchant Shopify store
+router.post(
+  '/script-tag/install',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const result = await installStoreScriptTag(req.user.id, {
+      scriptUrl: req.body?.scriptUrl,
+    });
+    const store = await ensureMerchantStore(req.user);
+    if (store?.id) {
+      await appendStoreLog(store.id, {
+        logType: 'activity',
+        eventName: `Installed 1-Click Storefront ScriptTag (${result.shop})`,
+        actorEmail: req.user.email,
+        statusCode: 200,
+        payload: { src: result.scriptTag?.src || '' },
+      });
+    }
+    return res.json({ success: true, ...result });
+  })
+);
+
+// DELETE /api/shopify/script-tag — Uninstall CheetahCheckout ScriptTag from merchant Shopify store
+router.delete(
+  '/script-tag',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const result = await uninstallStoreScriptTag(req.user.id);
+    const store = await ensureMerchantStore(req.user);
+    if (store?.id) {
+      await appendStoreLog(store.id, {
+        logType: 'activity',
+        eventName: `Removed 1-Click Storefront ScriptTag (${result.shop})`,
+        actorEmail: req.user.email,
+        statusCode: 200,
+      });
+    }
+    return res.json({ success: true, ...result });
   })
 );
 

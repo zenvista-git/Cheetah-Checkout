@@ -14,6 +14,7 @@ import offersRoutes from './routes/offers.js';
 import upsellRoutes from './routes/upsell.js';
 import customizationRoutes from './routes/customization.js';
 import rtoRoutes from './routes/rto.js';
+import checkoutRoutes from './routes/checkout.js';
 import shopifyRoutes, { shopifyWebhookRouter } from './routes/shopify.js';
 import {
   asyncHandler,
@@ -37,17 +38,19 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://
 app.use(
   helmet({
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
 );
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://localhost:')) {
-        return callback(null, true);
-      }
-      return callback(new Error('Not allowed by CORS'));
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.header('Origin');
+    if (req.path.startsWith('/api/checkout')) {
+      return callback(null, { origin: true, credentials: true });
+    }
+    if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://localhost:')) {
+      return callback(null, { origin: true, credentials: true });
+    }
+    return callback(new Error('Not allowed by CORS'));
   })
 );
 app.use(morgan('dev'));
@@ -59,7 +62,7 @@ app.use(
   shopifyWebhookRouter
 );
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 app.get('/', (req, res) => {
   res.json({ message: 'CheetahCheckout Backend API is running' });
@@ -89,6 +92,7 @@ app.use('/api/offers', offersRoutes);
 app.use('/api/upsell', upsellRoutes);
 app.use('/api/customization', customizationRoutes);
 app.use('/api/rto', rtoRoutes);
+app.use('/api/checkout', checkoutRoutes);
 
 // Centralized 404 & Error Control System (catches Supabase, Shopify, CORS, JSON & async route errors)
 app.use(notFoundHandler);

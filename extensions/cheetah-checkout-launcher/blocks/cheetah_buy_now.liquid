@@ -1,0 +1,54 @@
+{%- assign target_variant = product.selected_or_first_available_variant -%}
+<div class="cheetah-buy-now-wrap" {{ block.shopify_attributes }} style="margin: 10px 0;">
+  <button
+    type="button"
+    data-cheetah-buy-now="true"
+    data-cheetah-variant-id="{{ target_variant.id }}"
+    style="
+      width: 100%;
+      padding: 14px 18px;
+      border-radius: 10px;
+      border: none;
+      cursor: pointer;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      background: {{ block.settings.button_bg }};
+      color: {{ block.settings.button_text_color }};
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    "
+  >
+    <span>⚡ {{ block.settings.button_label }}</span>
+  </button>
+</div>
+
+{% schema %}
+{
+  "name": "Cheetah 1-Click Buy Now",
+  "target": "section",
+  "templates": ["product"],
+  "settings": [
+    {
+      "type": "text",
+      "id": "button_label",
+      "label": "Button Label",
+      "default": "Buy Now with 1-Click Checkout"
+    },
+    {
+      "type": "color",
+      "id": "button_bg",
+      "label": "Button Background Color",
+      "default": "#2B1600"
+    },
+    {
+      "type": "color",
+      "id": "button_text_color",
+      "label": "Button Text Color",
+      "default": "#CFB37F"
+    }
+  ]
+}
+{% endschema %}

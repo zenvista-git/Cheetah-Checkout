@@ -96,6 +96,14 @@ export async function sendOtpEmail({ toEmail, otpCode, recipientName = 'Merchant
             'Welcome to CheetahCheckout! Enter this 6-digit verification code to verify your email and activate your merchant admin dashboard.',
           badgeText: 'Account Activation • 2FA',
         }
+      : purpose === 'checkout_otp'
+      ? {
+          subject: `${otpCode} is your 1-Click Checkout Verification Code`,
+          title: '1-Click Checkout Verification',
+          subtitle:
+            'Enter the 6-digit OTP below to verify your contact details and unlock your saved delivery addresses.',
+          badgeText: '1-Click Storefront OTP',
+        }
       : {
           subject: `${otpCode} is your CheetahCheckout 2-Step Login Code`,
           title: '2-Step Sign-In Verification',

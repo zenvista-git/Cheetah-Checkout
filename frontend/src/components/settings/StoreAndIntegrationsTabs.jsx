@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Building2,
@@ -22,8 +23,14 @@ import {
   Store,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { INDIA_TAX_REGIONS } from '../../services/settingsApi';
+import {
+  fetchShopifyScriptTagStatus,
+  installShopifyScriptTag,
+  uninstallShopifyScriptTag,
+} from '../../services/checkoutApi';
 
 /* ------------------------- 1. STORE DETAILS TAB ------------------------- */
 export function StoreDetailsTab({
@@ -41,6 +48,71 @@ export function StoreDetailsTab({
 
   const [contactModal, setContactModal] = useState(null); // null | {} | contact
   const [contactForm, setContactForm] = useState({ name: '', role: '', email: '', phone: '' });
+
+  const [scriptTagInfo, setScriptTagInfo] = useState(null);
+  const [scriptBusy, setScriptBusy] = useState(false);
+  const [scriptMsg, setScriptMsg] = useState('');
+
+  useEffect(() => {
+    if (!storeDetails.shopifyConnected) {
+      setScriptTagInfo(null);
+      return;
+    }
+    let active = true;
+    fetchShopifyScriptTagStatus()
+      .then((res) => {
+        if (active) setScriptTagInfo(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [storeDetails.shopifyConnected, storeDetails.shopifyDomain]);
+
+  const handleEnableOnShopifyTheme = async () => {
+    setScriptBusy(true);
+    setScriptMsg('');
+    try {
+      const res = await installShopifyScriptTag();
+      if (res?.supported === false) {
+        const editorUrl =
+          res.themeEditorUrl ||
+          scriptTagInfo?.themeEditorUrl ||
+          `https://${shopDomain}/admin/themes/current/editor?context=apps`;
+        window.open(editorUrl, '_blank', 'noopener,noreferrer');
+        setScriptMsg(
+          'Shopify Theme Editor opened — switch ON "Cheetah 1-Click Checkout" under App Embeds and click Save.'
+        );
+        return;
+      }
+      setScriptMsg(
+        res.alreadyInstalled
+          ? '1-Click Checkout is already active on your Shopify storefront!'
+          : '1-Click Checkout enabled on your Shopify storefront!'
+      );
+      const refreshed = await fetchShopifyScriptTagStatus();
+      setScriptTagInfo(refreshed);
+    } catch (err) {
+      setScriptMsg(err.message || 'Unable to enable theme embed.');
+    } finally {
+      setScriptBusy(false);
+    }
+  };
+
+  const handleUninstallScriptTag = async () => {
+    setScriptBusy(true);
+    setScriptMsg('');
+    try {
+      await uninstallShopifyScriptTag();
+      setScriptMsg('Removed CheetahCheckout ScriptTag from Shopify.');
+      const refreshed = await fetchShopifyScriptTagStatus();
+      setScriptTagInfo(refreshed);
+    } catch (err) {
+      setScriptMsg(err.message || 'Failed to uninstall ScriptTag.');
+    } finally {
+      setScriptBusy(false);
+    }
+  };
 
   const handleCopy = async (id, val) => {
     try {
@@ -287,6 +359,107 @@ export function StoreDetailsTab({
                 {maskToken(storefrontTokenVal, showSfToken)}
               </p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Card 1B: 1-Click Checkout Storefront Activation (Public Merchant UX) */}
+      <section className="rounded-[1.5rem] border border-[#CFB37F]/40 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2B1600]/8 pb-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2B1600] text-[#CFB37F]">
+              <Zap className="h-4 w-4" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-arch text-base font-black text-[#2B1600]">
+                  1-Click Storefront Checkout
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.625rem] font-bold ${
+                    storeDetails.shopifyConnected
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      storeDetails.shopifyConnected ? 'bg-emerald-600' : 'bg-amber-600'
+                    }`}
+                  />
+                  {scriptTagInfo?.installed
+                    ? 'Active on Storefront'
+                    : storeDetails.shopifyConnected
+                    ? 'Ready to Enable'
+                    : 'Connect Store First'}
+                </span>
+              </div>
+              <p className="text-xs text-[#2B1600]/60">
+                Automatically replaces Shopify Checkout &amp; Buy Now buttons with your branded 1-Click Drawer.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {storeDetails.shopifyConnected && (
+              <Link
+                to={`/checkout/${encodeURIComponent(shopDomain)}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Preview Live Checkout</span>
+              </Link>
+            )}
+            {storeDetails.shopifyConnected && (
+              scriptTagInfo?.installed ? (
+                <button
+                  type="button"
+                  disabled={scriptBusy}
+                  onClick={handleUninstallScriptTag}
+                  className="cursor-pointer rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  {scriptBusy ? 'Updating...' : 'Disable on Store'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={scriptBusy}
+                  onClick={handleEnableOnShopifyTheme}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2B1600] px-4 py-1.5 text-xs font-bold text-[#CFB37F] hover:opacity-95 disabled:opacity-50"
+                >
+                  <span>{scriptBusy ? 'Opening...' : 'Enable in Shopify Theme'}</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {scriptMsg && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
+            {scriptMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-3.5 space-y-1">
+            <p className="font-bold text-[#2B1600]">1. Store Synced</p>
+            <p className="text-[#2B1600]/65">
+              Products, Shopify coupons, shipping zones &amp; taxes automatically sync with{' '}
+              <strong className="text-[#2B1600]">{shopDomain || 'your store'}</strong>.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-3.5 space-y-1">
+            <p className="font-bold text-[#2B1600]">2. One-Click Theme Toggle</p>
+            <p className="text-[#2B1600]/65">
+              Click <strong>Enable in Shopify Theme</strong> to jump straight to App Embeds and turn on CheetahCheckout — no code needed.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-3.5 space-y-1">
+            <p className="font-bold text-[#2B1600]">3. Instant Test Mode</p>
+            <p className="text-[#2B1600]/65">
+              Click <strong>Preview Live Checkout</strong> anytime to test real orders, OTP login, RTO rules &amp; payments.
+            </p>
           </div>
         </div>
       </section>
