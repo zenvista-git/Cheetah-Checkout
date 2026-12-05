@@ -72,6 +72,48 @@ export async function ensureMerchantStore(user) {
     throw storeErr;
   }
 
+  if (existingStore && existingStore.shopify_connected) {
+    return existingStore;
+  }
+
+  // Check if user is an ACTIVE team member of another merchant's store
+  const cleanEmail = String(user.email || '').trim().toLowerCase();
+  const { data: membershipByUid } = await supabase
+    .from('store_team_members')
+    .select('id, store_id, user_id')
+    .eq('user_id', user.id)
+    .eq('status', 'ACTIVE')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let membership = membershipByUid;
+  if (!membership && cleanEmail) {
+    const { data: membershipByEmail } = await supabase
+      .from('store_team_members')
+      .select('id, store_id, user_id')
+      .eq('email', cleanEmail)
+      .eq('status', 'ACTIVE')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    membership = membershipByEmail;
+    if (membership && !membership.user_id) {
+      await supabase.from('store_team_members').update({ user_id: user.id }).eq('id', membership.id);
+    }
+  }
+
+  if (membership?.store_id) {
+    const { data: sharedStore } = await supabase
+      .from('stores')
+      .select('*')
+      .eq('id', membership.store_id)
+      .maybeSingle();
+    if (sharedStore) {
+      return sharedStore;
+    }
+  }
+
   if (existingStore) {
     return existingStore;
   }

@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Key,
+  Mail,
   Plus,
   RefreshCw,
   Search,
@@ -431,9 +432,21 @@ export function BillingUsageTab({ billing, dateWindow = null, onAddCredits }) {
 }
 
 /* ------------------------- 7. USERS & PERMISSIONS TAB ------------------------- */
-export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, onDeleteUser }) {
+export function UsersPermissionsTab({
+  user,
+  storeDetails,
+  teamUsers,
+  onAddUser,
+  onResendInvite,
+  onUpdateRole,
+  onDeleteUser,
+}) {
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', role: 'Staff' });
+  const [form, setForm] = useState({ name: '', email: '', role: 'OPERATIONS' });
+  const [submitting, setSubmitting] = useState(false);
+  const [busyId, setBusyId] = useState('');
+  const [notice, setNotice] = useState({ type: '', text: '', inviteUrl: '' });
+  const [copiedInvite, setCopiedInvite] = useState(false);
 
   const ownerInitials = (storeDetails.storeName || user?.name || 'M')
     .trim()
@@ -443,12 +456,61 @@ export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, 
     .slice(0, 2)
     .toUpperCase();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.email.trim()) return;
-    onAddUser(form);
-    setForm({ name: '', email: '', role: 'Staff' });
-    setModalOpen(false);
+    setSubmitting(true);
+    setNotice({ type: '', text: '', inviteUrl: '' });
+    try {
+      const res = await onAddUser(form);
+      setNotice({
+        type: 'ok',
+        text: res?.message || `Invitation email sent to ${form.email.trim()}.`,
+        inviteUrl: res?.inviteUrl || '',
+      });
+      setForm({ name: '', email: '', role: 'OPERATIONS' });
+      setModalOpen(false);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err.message || 'Could not invite user.',
+        inviteUrl: '',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResend = async (member) => {
+    if (!onResendInvite) return;
+    setBusyId(member.id);
+    setNotice({ type: '', text: '', inviteUrl: '' });
+    try {
+      const res = await onResendInvite(member.id);
+      setNotice({
+        type: 'ok',
+        text: res?.message || `Invitation email resent to ${member.email}.`,
+        inviteUrl: res?.inviteUrl || '',
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err.message || 'Failed to resend invitation.',
+        inviteUrl: '',
+      });
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleCopyInvite = async (url) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   return (
@@ -474,7 +536,7 @@ export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, 
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-arch text-base font-black text-[#2B1600]">Users and Permissions</h3>
-            <p className="text-xs text-[#2B1600]/60">Manage team access for your CheetahCheckout platform.</p>
+            <p className="text-xs text-[#2B1600]/60">Manage team access &amp; email invitations for your CheetahCheckout platform.</p>
           </div>
           <button
             type="button"
@@ -486,33 +548,95 @@ export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, 
           </button>
         </div>
 
-        <div className="space-y-2.5">
-          {teamUsers.map((u) => (
-            <div
-              key={u.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2B1600]/10 bg-[#FAF8F4]/55 p-4 text-xs"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#CFB37F] bg-white font-bold text-[#A76F2E]">
-                  {u.initials}
-                </span>
-                <div>
-                  <p className="font-bold text-sm text-[#2B1600]">
-                    {u.name} <span className="ml-1.5 rounded-full bg-white border border-[#CFB37F]/50 px-2 py-0.5 text-[0.625rem] text-[#A76F2E]">{u.role}</span>
-                  </p>
-                  <p className="text-[#2B1600]/70">{u.email}</p>
-                  <p className="text-[#2B1600]/50">Last login: {u.lastLogin}</p>
-                </div>
-              </div>
+        {notice.text && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold ${
+              notice.type === 'error'
+                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}
+          >
+            <span>{notice.text}</span>
+            {notice.inviteUrl && (
               <button
                 type="button"
-                onClick={() => onDeleteUser(u.id)}
-                className="cursor-pointer rounded-xl border border-[#2B1600]/12 bg-white p-2 text-[#2B1600]/65 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                onClick={() => handleCopyInvite(notice.inviteUrl)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[0.6875rem] font-bold text-emerald-800"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Copy className="h-3 w-3" />
+                <span>{copiedInvite ? 'Copied Link!' : 'Copy Invite Link'}</span>
               </button>
+            )}
+          </div>
+        )}
+
+        <div className="space-y-2.5">
+          {teamUsers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#CFB37F] bg-[#FAF8F4]/60 p-8 text-center text-xs text-[#2B1600]/60">
+              No team members invited yet. Click <strong>Add user</strong> to invite staff by email.
             </div>
-          ))}
+          ) : (
+            teamUsers.map((u) => {
+              const isActive = u.status === 'ACTIVE' || u.lastLogin === 'Active';
+              return (
+                <div
+                  key={u.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2B1600]/10 bg-[#FAF8F4]/55 p-4 text-xs"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#CFB37F] bg-white font-bold text-[#A76F2E]">
+                      {u.initials}
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-bold text-sm text-[#2B1600]">{u.name}</p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[0.625rem] font-bold ${
+                            isActive
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {isActive ? 'Active' : 'Invited'}
+                        </span>
+                      </div>
+                      <p className="text-[#2B1600]/70">{u.email}</p>
+                      <p className="text-[#2B1600]/50">Status: {u.lastLogin}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={u.role || 'VIEWER'}
+                      onChange={(e) => onUpdateRole?.(u.id, e.target.value)}
+                      className="cursor-pointer rounded-xl border border-[#2B1600]/12 bg-white px-2.5 py-1.5 font-mono text-[0.6875rem] font-bold text-[#2B1600] outline-none"
+                    >
+                      <option value="ADMIN">ADMIN</option>
+                      <option value="OPERATIONS">OPERATIONS</option>
+                      <option value="FINANCE">FINANCE</option>
+                      <option value="VIEWER">VIEWER</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busyId === u.id}
+                      onClick={() => handleResend(u)}
+                      title="Send / Resend invitation email"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#CFB37F] bg-white px-3 py-1.5 font-bold text-[#2B1600] hover:bg-[#FAF8F4] disabled:opacity-50"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-[#A76F2E]" />
+                      <span>{busyId === u.id ? 'Sending...' : 'Send Invite'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteUser(u.id)}
+                      className="cursor-pointer rounded-xl border border-[#2B1600]/12 bg-white p-2 text-[#2B1600]/65 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </section>
 
@@ -561,10 +685,10 @@ export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, 
                     onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-[#2B1600]/15 px-3 py-2 outline-none"
                   >
-                    <option value="Admin">Admin</option>
-                    <option value="Staff">Staff</option>
-                    <option value="Developer">Developer</option>
-                    <option value="Finance">Finance</option>
+                    <option value="ADMIN">Admin</option>
+                    <option value="OPERATIONS">Operations</option>
+                    <option value="FINANCE">Finance</option>
+                    <option value="VIEWER">Viewer</option>
                   </select>
                 </label>
               </div>
@@ -572,8 +696,12 @@ export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, 
                 <button type="button" onClick={() => setModalOpen(false)} className="cursor-pointer px-4 py-2 text-xs font-bold">
                   Cancel
                 </button>
-                <button type="submit" className="cursor-pointer rounded-xl bg-[#2B1600] px-4 py-2 text-xs font-bold text-[#CFB37F]">
-                  Add User
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="cursor-pointer rounded-xl bg-[#2B1600] px-4 py-2 text-xs font-bold text-[#CFB37F] disabled:opacity-50"
+                >
+                  {submitting ? 'Sending Invite...' : 'Send Invitation'}
                 </button>
               </div>
             </form>

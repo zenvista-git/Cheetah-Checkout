@@ -146,3 +146,80 @@ export async function sendOtpEmail({ toEmail, otpCode, recipientName = 'Merchant
     return { success: false, emailSent: false, reason: err.message };
   }
 }
+
+export async function sendTeamInviteEmail({
+  toEmail,
+  inviteeName = 'Team Member',
+  inviterName = 'Store Owner',
+  storeName = 'CheetahCheckout Store',
+  role = 'VIEWER',
+  inviteUrl,
+}) {
+  if (!isSmtpConfigured()) {
+    console.warn(`[TEAM INVITE EMAIL SKIPPED - SMTP NOT CONFIGURED] To=${maskEmail(toEmail)} Url=${inviteUrl}`);
+    return { success: false, emailSent: false, reason: 'SMTP_NOT_CONFIGURED' };
+  }
+
+  const html = `
+  <!DOCTYPE html>
+  <html>
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
+  <body style="margin:0;padding:24px;background-color:#FAF8F4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#2B1600;">
+    <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:24px;overflow:hidden;border:1px solid rgba(43,22,0,0.12);box-shadow:0 20px 45px rgba(43,22,0,0.10);">
+      <div style="background:linear-gradient(135deg,#2B1600 0%,#3F2204 100%);padding:30px 28px;">
+        <div style="font-size:26px;font-weight:800;color:#FCF9F2;letter-spacing:-0.4px;">
+          Cheetah<span style="color:#CFB37F;">Checkout</span>
+        </div>
+        <div style="display:inline-block;margin-top:10px;padding:4px 12px;border-radius:9999px;background:rgba(207,179,127,0.16);border:1px solid rgba(207,179,127,0.4);color:#CFB37F;font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;">
+          Team Workspace Invitation
+        </div>
+      </div>
+
+      <div style="padding:32px 28px;">
+        <h2 style="margin:0 0 10px 0;font-size:22px;font-weight:800;color:#2B1600;">You're invited to ${storeName}</h2>
+        <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:rgba(43,22,0,0.78);">
+          Hi <strong>${inviteeName}</strong>,<br />
+          <strong>${inviterName}</strong> invited you to join <strong>${storeName}</strong> on CheetahCheckout as <strong style="color:#A76F2E;">${role}</strong>.
+        </p>
+
+        <div style="text-align:center;margin:28px 0;">
+          <a href="${inviteUrl}" style="display:inline-block;background:#2B1600;color:#CFB37F;text-decoration:none;font-weight:800;font-size:14px;padding:14px 28px;border-radius:12px;">
+            Accept Invitation &amp; Open Cockpit →
+          </a>
+        </div>
+
+        <div style="background:#FAF8F4;border-left:4px solid #CFB37F;padding:12px 16px;border-radius:0 10px 10px 0;font-size:12px;line-height:1.5;color:rgba(43,22,0,0.75);">
+          This invitation link expires in <strong>7 days</strong>. If the button doesn't work, copy &amp; paste this URL:<br />
+          <span style="word-break:break-all;color:#0284C7;">${inviteUrl}</span>
+        </div>
+      </div>
+
+      <div style="background:#FAF8F4;border-top:1px solid rgba(43,22,0,0.08);padding:16px 28px;text-align:center;font-size:12px;color:rgba(43,22,0,0.55);">
+        CheetahCheckout • Multi-Tenant 1-Click Checkout Cockpit
+      </div>
+    </div>
+  </body>
+  </html>`;
+
+  try {
+    const transporter = createTransporter();
+    const fromAddress =
+      process.env.MAIL_FROM ||
+      process.env.EMAIL_FROM ||
+      `"CheetahCheckout Team" <${process.env.SMTP_USER}>`;
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject: `You're invited to ${storeName} on CheetahCheckout (${role})`,
+      text: `Hi ${inviteeName}, ${inviterName} invited you to join ${storeName} on CheetahCheckout as ${role}. Accept your invite here: ${inviteUrl}`,
+      html,
+    });
+
+    console.log(`[Team Invite Email Sent] id=${info.messageId} to=${maskEmail(toEmail)} role=${role}`);
+    return { success: true, emailSent: true, messageId: info.messageId };
+  } catch (err) {
+    console.error(`[Team Invite Email Failed] to=${maskEmail(toEmail)}:`, err.message);
+    return { success: false, emailSent: false, reason: err.message };
+  }
+}

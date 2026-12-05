@@ -21,10 +21,12 @@ import {
   fetchSettings,
   mergeRemoteWorkspaceIntoSettings,
   revokeStoreApiKey,
+  resendTeamInvite,
   saveLiveStoreMe,
   saveSettings,
   sendTestStoreWebhook,
   topUpStoreCredits,
+  updateStoreTeamMember,
 } from '../../services/settingsApi';
 import ShopifyConnectModal from './ShopifyConnectModal';
 import {
@@ -365,13 +367,33 @@ export default function SettingsStudioView({
               const res = await addStoreTeamMember(u);
               if (res?.member) {
                 commitUpdate(
-                  (prev) => ({
-                    ...prev,
-                    teamUsers: [res.member, ...(prev.teamUsers || [])],
-                  }),
-                  `Added team user (${u.email})`
+                  (prev) => {
+                    const filtered = (prev.teamUsers || []).filter((x) => x.id !== res.member.id);
+                    return {
+                      ...prev,
+                      teamUsers: [res.member, ...filtered],
+                    };
+                  },
+                  `Invited team user (${u.email})`
                 );
               }
+              return res;
+            }}
+            onResendInvite={(id) => resendTeamInvite(id)}
+            onUpdateRole={async (id, role) => {
+              const res = await updateStoreTeamMember(id, { role });
+              if (res?.member) {
+                commitUpdate(
+                  (prev) => ({
+                    ...prev,
+                    teamUsers: (prev.teamUsers || []).map((u) =>
+                      u.id === id ? { ...u, role: res.member.role } : u
+                    ),
+                  }),
+                  `Updated team member role (${res.member.email})`
+                );
+              }
+              return res;
             }}
             onDeleteUser={async (id) => {
               await deleteStoreTeamMember(id);

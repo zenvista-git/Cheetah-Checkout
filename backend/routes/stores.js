@@ -1,8 +1,10 @@
 import crypto from 'crypto';
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import { supabase } from '../config/supabase.js';
-import { requireAuth } from '../middleware/authMiddleware.js';
+import { getJwtSecret, requireAuth } from '../middleware/authMiddleware.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { sendTeamInviteEmail } from '../services/emailService.js';
 import { upsertUser, sanitizeUser } from '../services/userStore.js';
 import {
   appendStoreLog,
@@ -164,7 +166,50 @@ router.delete(
   })
 );
 
-// POST /api/stores/team — Add team member in store_team_members
+function getClientAppUrl() {
+  return (process.env.CLIENT_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/+$/, '');
+}
+
+function normalizeTeamRole(rawRole = 'VIEWER') {
+  const r = String(rawRole || 'VIEWER').trim().toUpperCase();
+  const roleMap = {
+    OWNER: 'OWNER',
+    ADMIN: 'ADMIN',
+    OPERATIONS: 'OPERATIONS',
+    FINANCE: 'FINANCE',
+    STAFF: 'OPERATIONS',
+    DEVELOPER: 'ADMIN',
+    VIEWER: 'VIEWER',
+  };
+  return roleMap[r] || 'VIEWER';
+}
+
+async function issueAndSendTeamInvite({ store, member, inviter }) {
+  const inviteToken = jwt.sign(
+    {
+      type: 'team_invite',
+      memberId: member.id,
+      storeId: store.id,
+      email: member.email,
+      name: member.name,
+      role: member.role,
+    },
+    getJwtSecret(),
+    { expiresIn: '7d' }
+  );
+  const inviteUrl = `${getClientAppUrl()}/accept-invite?token=${encodeURIComponent(inviteToken)}`;
+  const mailResult = await sendTeamInviteEmail({
+    toEmail: member.email,
+    inviteeName: member.name,
+    inviterName: inviter?.name || inviter?.email || 'Store Owner',
+    storeName: store.store_name || 'CheetahCheckout Store',
+    role: member.role,
+    inviteUrl,
+  });
+  return { inviteUrl, emailSent: Boolean(mailResult?.emailSent), mailReason: mailResult?.reason || '' };
+}
+
+// POST /api/stores/team — Invite team member in store_team_members & send email invitation
 router.post(
   '/team',
   requireAuth,
@@ -172,39 +217,56 @@ router.post(
     const store = await ensureMerchantStore(req.user);
     const name = String(req.body?.name || '').trim();
     const email = String(req.body?.email || '').trim().toLowerCase();
-    const rawRole = String(req.body?.role || 'VIEWER').trim().toUpperCase();
-    const roleMap = {
-      OWNER: 'OWNER',
-      ADMIN: 'ADMIN',
-      OPERATIONS: 'OPERATIONS',
-      FINANCE: 'FINANCE',
-      STAFF: 'OPERATIONS',
-      VIEWER: 'VIEWER',
-    };
-    const role = roleMap[rawRole] || 'VIEWER';
+    const role = normalizeTeamRole(req.body?.role);
 
     if (!name || !email) {
       throw new AppError('Member name and email are required.', { statusCode: 400, code: 'VALIDATION_ERROR' });
     }
 
-    const { data, error } = await supabase
+    const { data: existing } = await supabase
       .from('store_team_members')
-      .insert({
-        store_id: store.id,
-        name,
-        email,
-        role,
-        status: 'ACTIVE',
-      })
       .select('id, name, email, role, status, created_at')
-      .single();
+      .eq('store_id', store.id)
+      .eq('email', email)
+      .maybeSingle();
 
-    if (error) throw error;
+    let memberRow = existing;
+    if (existing) {
+      const { data: updated, error: updErr } = await supabase
+        .from('store_team_members')
+        .update({ name, role, ...(existing.status === 'DISABLED' ? { status: 'INVITED' } : {}) })
+        .eq('id', existing.id)
+        .select('id, name, email, role, status, created_at')
+        .single();
+      if (updErr) throw updErr;
+      memberRow = updated;
+    } else {
+      const { data: inserted, error } = await supabase
+        .from('store_team_members')
+        .insert({
+          store_id: store.id,
+          name,
+          email,
+          role,
+          status: 'INVITED',
+        })
+        .select('id, name, email, role, status, created_at')
+        .single();
+      if (error) throw error;
+      memberRow = inserted;
+    }
+
+    const inviteRes = await issueAndSendTeamInvite({
+      store,
+      member: memberRow,
+      inviter: req.user,
+    });
 
     await appendStoreLog(store.id, {
       logType: 'activity',
-      eventName: `Added team user (${email})`,
+      eventName: `Invited team user ${email} (${role})`,
       actorEmail: req.user.email,
+      payload: { emailSent: inviteRes.emailSent },
     });
 
     const initials = name
@@ -214,17 +276,97 @@ router.post(
       .slice(0, 2)
       .toUpperCase();
 
-    return res.status(201).json({
+    return res.status(existing ? 200 : 201).json({
       success: true,
+      emailSent: inviteRes.emailSent,
+      inviteUrl: inviteRes.inviteUrl,
+      message: inviteRes.emailSent
+        ? `Invitation email sent to ${email}.`
+        : `Invite created for ${email} (SMTP skipped — copy invite link manually).`,
       member: {
-        id: data.id,
+        id: memberRow.id,
         initials,
-        name: data.name,
-        email: data.email,
-        role: data.role,
-        lastLogin: 'Invited',
+        name: memberRow.name,
+        email: memberRow.email,
+        role: memberRow.role,
+        status: memberRow.status,
+        lastLogin: memberRow.status === 'ACTIVE' ? 'Active' : 'Invited',
+        inviteUrl: inviteRes.inviteUrl,
       },
     });
+  })
+);
+
+// POST /api/stores/team/:id/resend — Resend team invitation email
+router.post(
+  '/team/:id/resend',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const store = await ensureMerchantStore(req.user);
+    const { data: memberRow, error } = await supabase
+      .from('store_team_members')
+      .select('id, name, email, role, status')
+      .eq('id', req.params.id)
+      .eq('store_id', store.id)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!memberRow) {
+      throw new AppError('Team member not found.', { statusCode: 404, code: 'NOT_FOUND' });
+    }
+
+    const inviteRes = await issueAndSendTeamInvite({
+      store,
+      member: memberRow,
+      inviter: req.user,
+    });
+
+    await appendStoreLog(store.id, {
+      logType: 'activity',
+      eventName: `Resent invitation to ${memberRow.email}`,
+      actorEmail: req.user.email,
+    });
+
+    return res.json({
+      success: true,
+      emailSent: inviteRes.emailSent,
+      inviteUrl: inviteRes.inviteUrl,
+      message: inviteRes.emailSent
+        ? `Invitation email re-sent to ${memberRow.email}.`
+        : `Invite link generated for ${memberRow.email} (SMTP unavailable).`,
+    });
+  })
+);
+
+// PATCH /api/stores/team/:id — Update team member role or status
+router.patch(
+  '/team/:id',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const store = await ensureMerchantStore(req.user);
+    const patch = {};
+    if (req.body?.role) patch.role = normalizeTeamRole(req.body.role);
+    if (['ACTIVE', 'INVITED', 'DISABLED'].includes(String(req.body?.status || '').toUpperCase())) {
+      patch.status = String(req.body.status).toUpperCase();
+    }
+
+    const { data, error } = await supabase
+      .from('store_team_members')
+      .update(patch)
+      .eq('id', req.params.id)
+      .eq('store_id', store.id)
+      .select('id, name, email, role, status')
+      .single();
+
+    if (error) throw error;
+
+    await appendStoreLog(store.id, {
+      logType: 'activity',
+      eventName: `Updated role/status for ${data.email} (${data.role})`,
+      actorEmail: req.user.email,
+    });
+
+    return res.json({ success: true, member: data });
   })
 );
 

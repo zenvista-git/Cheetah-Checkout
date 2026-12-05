@@ -127,6 +127,28 @@ export function deleteStoreTeamMember(memberId) {
   return apiRequest(`/api/stores/team/${encodeURIComponent(memberId)}`, { method: 'DELETE' });
 }
 
+export function resendTeamInvite(memberId) {
+  return apiRequest(`/api/stores/team/${encodeURIComponent(memberId)}/resend`, { method: 'POST' });
+}
+
+export function updateStoreTeamMember(memberId, payload) {
+  return apiRequest(`/api/stores/team/${encodeURIComponent(memberId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function fetchTeamInviteInfo(token) {
+  return apiRequest(`/api/auth/invite-info?token=${encodeURIComponent(token)}`);
+}
+
+export function acceptTeamInvite({ token, name, password }) {
+  return apiRequest('/api/auth/accept-invite', {
+    method: 'POST',
+    body: { token, name, password },
+  });
+}
+
 export function topUpStoreCredits(amount) {
   return apiRequest('/api/stores/billing/topup', { method: 'POST', body: { amount } });
 }
@@ -296,7 +318,8 @@ export function mergeRemoteWorkspaceIntoSettings(base, workspace = {}) {
           name: m.name,
           email: m.email,
           role: m.role,
-          lastLogin: m.status === 'ACTIVE' ? 'Active' : m.status || 'Invited',
+          status: m.status || 'INVITED',
+          lastLogin: m.status === 'ACTIVE' ? 'Active' : m.status === 'INVITED' ? 'Invited' : m.status,
         }))
       : base.teamUsers,
     billing: {

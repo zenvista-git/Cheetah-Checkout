@@ -12,7 +12,7 @@ import {
   upsertUser,
 } from '../services/userStore.js';
 import { isSmtpConfigured, sendOtpEmail } from '../services/emailService.js';
-import { isSupabaseConfigured } from '../config/supabase.js';
+import { isSupabaseConfigured, supabase } from '../config/supabase.js';
 import { getJwtSecret, requireAuth } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -681,6 +681,145 @@ router.post('/change-password', requireAuth, async (req, res) => {
 router.post('/logout', (req, res) => {
   res.clearCookie(COOKIE_NAME);
   res.json({ success: true, message: 'Signed out successfully.' });
+});
+
+// 10. TEAM INVITE INSPECT & ACCEPT
+router.get('/invite-info', async (req, res) => {
+  try {
+    const token = String(req.query.token || '').trim();
+    if (!token) {
+      return res.status(400).json({ success: false, message: 'Invitation token is missing.' });
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(token, getJwtSecret());
+    } catch {
+      return res.status(400).json({ success: false, message: 'Invitation link is invalid or expired.' });
+    }
+    if (decoded.type !== 'team_invite') {
+      return res.status(400).json({ success: false, message: 'Invalid invitation token.' });
+    }
+
+    const [{ data: member }, { data: store }, existingUser] = await Promise.all([
+      supabase
+        .from('store_team_members')
+        .select('id, name, email, role, status')
+        .eq('id', decoded.memberId)
+        .maybeSingle(),
+      supabase.from('stores').select('id, store_name, shopify_domain').eq('id', decoded.storeId).maybeSingle(),
+      findUserByEmail(decoded.email),
+    ]);
+
+    if (!member || member.status === 'DISABLED') {
+      return res.status(404).json({ success: false, message: 'This team invitation was revoked.' });
+    }
+
+    return res.json({
+      success: true,
+      invite: {
+        email: member.email,
+        name: member.name,
+        role: member.role,
+        status: member.status,
+        storeName: store?.store_name || 'CheetahCheckout Store',
+        shopifyDomain: store?.shopify_domain || '',
+        hasAccount: Boolean(existingUser?.is_verified),
+      },
+    });
+  } catch (err) {
+    console.error('[auth/invite-info] Error:', err);
+    return res.status(500).json({ success: false, message: 'Unable to load invitation details.' });
+  }
+});
+
+router.post('/accept-invite', async (req, res) => {
+  try {
+    const { token, password, name } = req.body || {};
+    if (!token) {
+      return res.status(400).json({ success: false, message: 'Invitation token is missing.' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(String(token), getJwtSecret());
+    } catch {
+      return res.status(400).json({ success: false, message: 'Invitation link expired. Ask your admin to resend.' });
+    }
+    if (decoded.type !== 'team_invite') {
+      return res.status(400).json({ success: false, message: 'Invalid invitation token.' });
+    }
+
+    const { data: member } = await supabase
+      .from('store_team_members')
+      .select('id, store_id, name, email, role, status')
+      .eq('id', decoded.memberId)
+      .maybeSingle();
+
+    if (!member || member.status === 'DISABLED') {
+      return res.status(404).json({ success: false, message: 'Invitation was revoked or not found.' });
+    }
+
+    const cleanEmail = String(member.email).trim().toLowerCase();
+    const cleanName = String(name || member.name || 'Team Member').trim();
+    let user = await findUserByEmail(cleanEmail);
+
+    if (!user || !user.password_hash) {
+      if (!password || String(password).length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please set a password (at least 8 characters) to activate your account.',
+        });
+      }
+      const pwHash = await bcrypt.hash(String(password), 10);
+      user = await upsertUser(
+        {
+          name: cleanName,
+          email: cleanEmail,
+          password_hash: pwHash,
+          role: member.role,
+          is_verified: true,
+          two_factor_enabled: true,
+        },
+        String(password)
+      );
+    } else if (password && String(password).length > 0) {
+      const match = await bcrypt.compare(String(password), user.password_hash);
+      if (!match) {
+        return res.status(401).json({ success: false, message: 'Incorrect password for existing account.' });
+      }
+    }
+
+    await supabase
+      .from('store_team_members')
+      .update({
+        user_id: user.id,
+        status: 'ACTIVE',
+        name: cleanName,
+      })
+      .eq('id', member.id);
+
+    await supabase.from('store_logs').insert({
+      store_id: member.store_id,
+      log_type: 'activity',
+      event_name: `Team member joined (${cleanEmail} • ${member.role})`,
+      actor_email: cleanEmail,
+      status_code: 200,
+      payload: { memberId: member.id, role: member.role },
+    });
+
+    const sessionToken = signSessionToken(user, true);
+    setSessionCookie(res, sessionToken, true);
+
+    return res.json({
+      success: true,
+      token: sessionToken,
+      user: sanitizeUser(user),
+      message: 'Invitation accepted! Redirecting to store cockpit...',
+    });
+  } catch (err) {
+    console.error('[auth/accept-invite] Error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to accept invitation.' });
+  }
 });
 
 export default router;

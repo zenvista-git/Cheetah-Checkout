@@ -461,7 +461,7 @@ export async function getShopifyClientForUser(userId) {
     });
   }
 
-  const { data: store, error } = await supabase
+  let { data: store, error } = await supabase
     .from('stores')
     .select('*')
     .eq('owner_user_id', userId)
@@ -471,6 +471,26 @@ export async function getShopifyClientForUser(userId) {
 
   if (error) {
     throw error;
+  }
+
+  if (!store || !store.shopify_connected) {
+    const { data: membership } = await supabase
+      .from('store_team_members')
+      .select('store_id')
+      .eq('user_id', userId)
+      .eq('status', 'ACTIVE')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (membership?.store_id) {
+      const { data: shared } = await supabase
+        .from('stores')
+        .select('*')
+        .eq('id', membership.store_id)
+        .maybeSingle();
+      if (shared) store = shared;
+    }
   }
 
   return buildShopifyClientForStore(store);
