@@ -9,10 +9,14 @@ import {
   EyeOff,
   Key,
   Plus,
+  RefreshCw,
   Search,
+  Send,
   Trash2,
   X,
 } from 'lucide-react';
+import { changeAccountPassword } from '../../services/settingsApi';
+import { isIsoWithinDateWindow } from '../../utils/dateRange';
 
 /* ------------------------- 5. API KEYS TAB ------------------------- */
 export function ApiKeysTab({ apiKeys, onGenerateKey, onRevokeKey }) {
@@ -149,10 +153,19 @@ export function ApiKeysTab({ apiKeys, onGenerateKey, onRevokeKey }) {
 }
 
 /* ------------------------- 6. BILLING & USAGE TAB ------------------------- */
-export function BillingUsageTab({ billing, onAddCredits }) {
+export function BillingUsageTab({ billing, dateWindow = null, onAddCredits }) {
   const [subTab, setSubTab] = useState('usage'); // 'usage' | 'invoices'
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [topupAmt, setTopupAmt] = useState(2000);
+
+  const allEntries = Array.isArray(billing.usageHistory) ? billing.usageHistory : [];
+  const filteredEntries = allEntries.filter((row) => isIsoWithinDateWindow(row.createdAtIso, dateWindow));
+  const topupInvoices = filteredEntries.filter((row) => row.entryType === 'CREDIT_TOPUP' || row.creditsDelta > 0);
+  const feeSpendTotal = filteredEntries
+    .filter((row) => row.entryType === 'FEE_DEDUCTION' || row.entryType === 'DAILY_USAGE')
+    .reduce((sum, row) => sum + Math.abs(Number(row.creditsDelta || 0)), 0);
+  const realCycleGmv = filteredEntries.reduce((sum, row) => Math.max(sum, Number(row.cumulativeGmv || 0)), Number(billing.cycleGmv || 0));
+  const tierLabel = realCycleGmv >= 500000 ? 'Tier 3 • sales ₹5L+' : realCycleGmv >= 150000 ? 'Tier 2 • sales ₹1.50L – ₹5L' : 'Tier 1 • sales ₹0 – ₹1.50L';
 
   return (
     <div className="space-y-5">
@@ -181,8 +194,12 @@ export function BillingUsageTab({ billing, onAddCredits }) {
             </p>
           </div>
           <div className="text-xs text-[#2B1600]/70">
-            <p className="font-bold text-[#2B1600]">About 45 days of credit left</p>
-            <p>Spending ₹64.52 a day • Tier 1 active</p>
+            <p className="font-bold text-[#2B1600]">
+              {dateWindow?.label || 'Current billing window'}
+            </p>
+            <p>
+              Spend in window: ₹{feeSpendTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} • {tierLabel.split('•')[0].trim()} active
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-emerald-100 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-800">
@@ -206,10 +223,10 @@ export function BillingUsageTab({ billing, onAddCredits }) {
             <p className="text-[0.6875rem] font-bold uppercase tracking-wider text-[#A76F2E]">
               Your current tier • this cycle
             </p>
-            <h4 className="font-arch text-lg font-black text-[#2B1600]">Tier 1 • sales ₹0 – ₹1.50L</h4>
+            <h4 className="font-arch text-lg font-black text-[#2B1600]">{tierLabel}</h4>
           </div>
           <span className="font-mono text-xs font-bold text-[#2B1600]">
-            This cycle ₹{(Number(billing.cycleGmv || 0) / 1000).toFixed(1)}K
+            This cycle ₹{(realCycleGmv / 1000).toFixed(1)}K
           </span>
         </div>
 
@@ -288,31 +305,64 @@ export function BillingUsageTab({ billing, onAddCredits }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#2B1600]/8 font-mono">
-                {(billing.usageHistory || []).map((row) => (
-                  <tr key={row.date} className="hover:bg-[#FAF8F4]">
-                    <td className="py-3 font-sans font-bold text-[#0284C7]">{row.date}</td>
-                    <td className="py-3">{row.orders}</td>
-                    <td className="py-3">₹{row.dailyGmv.toLocaleString('en-IN')}</td>
-                    <td className="py-3">₹{row.cumulativeGmv.toLocaleString('en-IN')}</td>
-                    <td className="py-3">
-                      <span className="rounded-full bg-[#FAF8F4] border border-[#CFB37F] px-2 py-0.5 text-[0.625rem] font-bold text-[#A76F2E]">
-                        {row.tier}
-                      </span>
+                {filteredEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center font-sans text-xs text-[#2B1600]/55">
+                      No billing ledger entries in selected date range ({dateWindow?.label || 'All'}).
                     </td>
-                    <td className="py-3 text-rose-600">₹{Math.abs(row.creditsDelta).toFixed(2)} ↗</td>
-                    <td className="py-3 text-right font-bold text-[#2B1600]">₹{row.balance.toLocaleString('en-IN')}</td>
                   </tr>
-                ))}
+                ) : (
+                  filteredEntries.map((row, idx) => (
+                    <tr key={row.id || `${row.date}-${idx}`} className="hover:bg-[#FAF8F4]">
+                      <td className="py-3 font-sans font-bold text-[#0284C7]">{row.date}</td>
+                      <td className="py-3">{row.orders}</td>
+                      <td className="py-3">₹{Number(row.dailyGmv || 0).toLocaleString('en-IN')}</td>
+                      <td className="py-3">₹{Number(row.cumulativeGmv || 0).toLocaleString('en-IN')}</td>
+                      <td className="py-3">
+                        <span className="rounded-full bg-[#FAF8F4] border border-[#CFB37F] px-2 py-0.5 text-[0.625rem] font-bold text-[#A76F2E]">
+                          {row.tier}
+                        </span>
+                      </td>
+                      <td
+                        className={`py-3 font-bold ${
+                          Number(row.creditsDelta || 0) >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {Number(row.creditsDelta || 0) >= 0 ? '+' : '−'}₹{Math.abs(Number(row.creditsDelta || 0)).toFixed(2)}
+                      </td>
+                      <td className="py-3 text-right font-bold text-[#2B1600]">
+                        ₹{Number(row.balance || 0).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-4 flex items-center justify-between text-xs">
-            <div>
-              <p className="font-bold text-[#2B1600]">INV-CC-2026-11 • November Platform Cycle</p>
-              <p className="text-[#2B1600]/60">Paid via Credits Balance • ₹2,000.00 + 18% GST</p>
-            </div>
-            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800">Paid</span>
+          <div className="space-y-2.5">
+            {topupInvoices.length === 0 ? (
+              <div className="rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-6 text-center text-xs text-[#2B1600]/55">
+                No credit top-up invoices recorded in this date window yet.
+              </div>
+            ) : (
+              topupInvoices.map((inv, idx) => (
+                <div
+                  key={inv.id || idx}
+                  className="rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-4 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-[#2B1600]">
+                      INV-{String(inv.id || idx).slice(0, 8).toUpperCase()} • {inv.date}
+                    </p>
+                    <p className="text-[#2B1600]/60">
+                      {inv.description || 'Checkout Credits Top-Up'} • ₹{Math.abs(Number(inv.creditsDelta || 0)).toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800">Paid</span>
+                </div>
+              ))
+            )}
           </div>
         )}
       </section>
@@ -535,34 +585,45 @@ export function UsersPermissionsTab({ user, storeDetails, teamUsers, onAddUser, 
 }
 
 /* ------------------------- 8. ACTIVITY LOGS TAB ------------------------- */
-export function ActivityLogsTab({ logs }) {
-  const [limit, setLimit] = useState(5);
-  const visible = logs.slice(0, limit);
+export function ActivityLogsTab({ logs, dateWindow = null }) {
+  const [limit, setLimit] = useState(10);
+  const dateFiltered = logs.filter((ev) => isIsoWithinDateWindow(ev.createdAtIso, dateWindow));
+  const visible = dateFiltered.slice(0, limit);
 
   return (
     <section className="rounded-[1.5rem] border border-[#CFB37F]/40 bg-white p-5 sm:p-6 shadow-xs space-y-4">
-      <div className="divide-y divide-[#2B1600]/8">
-        {visible.map((ev) => (
-          <div key={ev.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0">
-            <div className="flex items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2B1600] text-xs font-bold text-[#CFB37F]">
-                {(ev.actor || 'M').trim().slice(0, 2).toUpperCase()}
-              </span>
-              <div className="text-xs space-y-0.5">
-                <p className="font-bold text-[#2B1600]">{ev.actor}</p>
-                <p className="text-[#2B1600]/55">{ev.email}</p>
-                <p className="font-semibold text-[#A76F2E] pt-0.5">{ev.action}</p>
-              </div>
-            </div>
-            <span className="font-mono text-xs text-[#2B1600]/60">{ev.date}</span>
-          </div>
-        ))}
+      <div className="flex items-center justify-between text-xs text-[#2B1600]/60">
+        <span>Showing {visible.length} of {dateFiltered.length} events</span>
+        {dateWindow?.label && <span className="font-mono font-bold text-[#A76F2E]">{dateWindow.label}</span>}
       </div>
+      {dateFiltered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#CFB37F] bg-[#FAF8F4]/60 p-8 text-center text-xs text-[#2B1600]/55">
+          No activity events recorded in this date range.
+        </div>
+      ) : (
+        <div className="divide-y divide-[#2B1600]/8">
+          {visible.map((ev) => (
+            <div key={ev.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2B1600] text-xs font-bold text-[#CFB37F]">
+                  {(ev.actor || 'M').trim().slice(0, 2).toUpperCase()}
+                </span>
+                <div className="text-xs space-y-0.5">
+                  <p className="font-bold text-[#2B1600]">{ev.actor}</p>
+                  <p className="text-[#2B1600]/55">{ev.email}</p>
+                  <p className="font-semibold text-[#A76F2E] pt-0.5">{ev.action}</p>
+                </div>
+              </div>
+              <span className="font-mono text-xs text-[#2B1600]/60">{ev.date}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
-      {limit < logs.length && (
+      {limit < dateFiltered.length && (
         <button
           type="button"
-          onClick={() => setLimit((l) => l + 5)}
+          onClick={() => setLimit((l) => l + 10)}
           className="cursor-pointer text-xs font-bold text-[#0284C7] hover:underline"
         >
           ⌄ Load More
@@ -573,44 +634,125 @@ export function ActivityLogsTab({ logs }) {
 }
 
 /* ------------------------- 9. WEBHOOK LOGS TAB ------------------------- */
-export function WebhookLogsTab({ logs }) {
+export function WebhookLogsTab({ logs, dateWindow = null, onSendTestWebhook, onRefreshLogs }) {
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'delivered' | 'failed'
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const perPage = 10;
+  const [sendingTest, setSendingTest] = useState(false);
+  const [inspectRow, setInspectRow] = useState(null);
+  const perPage = 15;
 
-  const filtered = logs.filter(
-    (l) =>
-      !search.trim() ||
-      l.destination.toLowerCase().includes(search.toLowerCase()) ||
-      l.event.toLowerCase().includes(search.toLowerCase())
-  );
+  const dateFiltered = logs.filter((l) => isIsoWithinDateWindow(l.createdAtIso, dateWindow));
+  const totalEvents = dateFiltered.length;
+  const deliveredCount = dateFiltered.filter(
+    (l) => l.isOk ?? (Number(l.statusCode || 200) >= 200 && Number(l.statusCode || 200) < 300)
+  ).length;
+  const failedCount = Math.max(0, totalEvents - deliveredCount);
+
+  const filtered = dateFiltered.filter((l) => {
+    const ok = l.isOk ?? (Number(l.statusCode || 200) >= 200 && Number(l.statusCode || 200) < 300);
+    if (statusFilter === 'delivered' && !ok) return false;
+    if (statusFilter === 'failed' && ok) return false;
+    if (
+      search.trim() &&
+      !String(l.destination || '').toLowerCase().includes(search.toLowerCase()) &&
+      !String(l.event || l.topic || '').toLowerCase().includes(search.toLowerCase())
+    ) {
+      return false;
+    }
+    return true;
+  });
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
+  const handleTriggerTest = async () => {
+    if (!onSendTestWebhook) return;
+    setSendingTest(true);
+    try {
+      await onSendTestWebhook();
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-arch text-base font-black text-[#2B1600]">Webhook &amp; Logs</h3>
+          <p className="text-xs text-[#2B1600]/60">
+            Monitor webhook deliveries, inspect events, and troubleshoot endpoints.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {onRefreshLogs && (
+            <button
+              type="button"
+              onClick={onRefreshLogs}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#2B1600]/12 bg-white px-3 py-1.5 text-xs font-bold text-[#2B1600] hover:border-[#CFB37F]"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-[#A76F2E]" />
+              <span>Refresh</span>
+            </button>
+          )}
+          {onSendTestWebhook && (
+            <button
+              type="button"
+              disabled={sendingTest}
+              onClick={handleTriggerTest}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2B1600] px-3.5 py-1.5 text-xs font-bold text-[#CFB37F] hover:opacity-95 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>{sendingTest ? 'Sending...' : 'Send Test Webhook'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-[#CFB37F]/40 bg-white p-4 shadow-xs">
           <p className="text-[0.6875rem] font-bold uppercase text-[#2B1600]/55">Total Events</p>
-          <p className="mt-1 font-arch text-2xl font-black text-[#2B1600]">119</p>
+          <p className="mt-1 font-arch text-2xl font-black text-[#2B1600]">{totalEvents}</p>
         </div>
         <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs">
           <p className="text-[0.6875rem] font-bold uppercase text-[#2B1600]/55">Delivered</p>
-          <p className="mt-1 font-arch text-2xl font-black text-emerald-700">119</p>
+          <p className="mt-1 font-arch text-2xl font-black text-emerald-700">{deliveredCount}</p>
         </div>
         <div className="rounded-2xl border border-rose-200 bg-white p-4 shadow-xs">
           <p className="text-[0.6875rem] font-bold uppercase text-[#2B1600]/55">Failed</p>
-          <p className="mt-1 font-arch text-2xl font-black text-rose-600">0</p>
+          <p className="mt-1 font-arch text-2xl font-black text-rose-600">{failedCount}</p>
         </div>
       </div>
 
       <section className="rounded-[1.5rem] border border-[#CFB37F]/40 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-arch text-base font-black text-[#2B1600]">Webhook &amp; Logs</h3>
-            <p className="text-xs text-[#2B1600]/60">Monitor webhook deliveries, inspect events, and troubleshoot endpoints.</p>
+          <div className="inline-flex items-center rounded-xl border border-[#2B1600]/10 bg-[#FAF8F4] p-1 text-xs font-bold">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'delivered', label: 'Delivered' },
+              { id: 'failed', label: 'Failed' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(t.id);
+                  setPage(1);
+                }}
+                className={`cursor-pointer rounded-lg px-3 py-1 transition-all ${
+                  statusFilter === t.id
+                    ? 'bg-[#2B1600] text-[#CFB37F] shadow-xs'
+                    : 'text-[#2B1600]/65 hover:text-[#2B1600]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
+
           <div className="flex items-center rounded-xl border border-[#2B1600]/12 bg-[#FAF8F4] px-3 py-1.5 text-xs">
             <Search className="h-3.5 w-3.5 text-[#A76F2E]" />
             <input
@@ -638,25 +780,52 @@ export function WebhookLogsTab({ logs }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#2B1600]/8">
-              {paged.map((row) => (
-                <tr key={row.id} className="hover:bg-[#FAF8F4]">
-                  <td className="py-3 font-mono text-[#2B1600] max-w-[16rem] truncate">{row.destination}</td>
-                  <td className="py-3">
-                    <span className="rounded-full bg-[#FAF8F4] border border-[#CFB37F] px-2.5 py-0.5 font-mono text-[0.6875rem] font-bold text-[#A76F2E]">
-                      {row.version}
-                    </span>
+              {paged.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-xs text-[#2B1600]/55">
+                    No webhook deliveries recorded in {dateWindow?.label || 'this period'} yet. Click{' '}
+                    <strong>Send Test Webhook</strong> or run a 1-Click Checkout to inspect live events.
                   </td>
-                  <td className="py-3 font-mono font-bold text-emerald-700">{row.status}</td>
-                  <td className="py-3 text-[#2B1600]/70">{row.attempts}</td>
-                  <td className="py-3 text-right font-mono text-[#2B1600]/65">{row.date}</td>
                 </tr>
-              ))}
+              ) : (
+                paged.map((row) => {
+                  const ok =
+                    row.isOk ??
+                    (Number(row.statusCode || 200) >= 200 && Number(row.statusCode || 200) < 300);
+                  return (
+                    <tr
+                      key={row.id}
+                      onClick={() => setInspectRow(row)}
+                      className="cursor-pointer transition-colors hover:bg-[#FAF8F4]"
+                    >
+                      <td className="py-3 font-mono text-[#2B1600] max-w-[18rem] truncate">
+                        <span className="block truncate">{row.destination}</span>
+                        <span className="text-[0.625rem] font-sans font-semibold text-[#A76F2E]">
+                          {row.event || row.topic}
+                        </span>
+                      </td>
+                      <td className="py-3">
+                        <span className="rounded-full bg-[#FAF8F4] border border-[#CFB37F] px-2.5 py-0.5 font-mono text-[0.6875rem] font-bold text-[#A76F2E]">
+                          {row.version || '2026-01'}
+                        </span>
+                      </td>
+                      <td className={`py-3 font-mono font-bold ${ok ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {row.status}
+                      </td>
+                      <td className="py-3 text-[#2B1600]/70">{row.attempts || '1 attempt'}</td>
+                      <td className="py-3 text-right font-mono text-[#2B1600]/65">{row.date}</td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
 
         <div className="flex items-center justify-between border-t border-[#2B1600]/8 pt-3 text-xs">
-          <span className="text-[#2B1600]/60">Page {safePage} of {totalPages}</span>
+          <span className="text-[#2B1600]/60">
+            Showing {paged.length} of {filtered.length} events (Page {safePage} of {totalPages})
+          </span>
           <div className="flex gap-1.5">
             <button
               type="button"
@@ -677,6 +846,44 @@ export function WebhookLogsTab({ logs }) {
           </div>
         </div>
       </section>
+
+      {inspectRow &&
+        createPortal(
+          <div
+            onClick={() => setInspectRow(null)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-[#2B1600]/60 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg overflow-hidden rounded-[1.5rem] border border-[#CFB37F]/45 bg-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between bg-[#2B1600] px-5 py-4 text-[#CFB37F]">
+                <h3 className="font-arch text-base font-black">Webhook Delivery Payload</h3>
+                <button type="button" onClick={() => setInspectRow(null)} className="cursor-pointer p-1">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-xs">
+                <div className="space-y-1 font-mono">
+                  <p>
+                    <strong className="font-sans text-[#2B1600]/60">Topic:</strong> {inspectRow.event}
+                  </p>
+                  <p className="break-all">
+                    <strong className="font-sans text-[#2B1600]/60">Destination:</strong> {inspectRow.destination}
+                  </p>
+                  <p>
+                    <strong className="font-sans text-[#2B1600]/60">Status:</strong> {inspectRow.status} •{' '}
+                    {inspectRow.date}
+                  </p>
+                </div>
+                <pre className="max-h-72 overflow-auto rounded-xl bg-[#2B1600] p-3.5 font-mono text-[0.6875rem] text-[#CFB37F]">
+                  {JSON.stringify(inspectRow.payload || {}, null, 2)}
+                </pre>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -687,21 +894,31 @@ export function ChangePasswordTab({ onPasswordUpdated }) {
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [show, setShow] = useState({ old: false, nw: false, cf: false });
+  const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
-  const canSubmit = oldPw.length >= 6 && newPw.length >= 8 && newPw === confirmPw;
+  const canSubmit = oldPw.length >= 6 && newPw.length >= 8 && newPw === confirmPw && !saving;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!canSubmit) {
       setMsg({ type: 'error', text: 'New password must be 8+ characters and match confirmation.' });
       return;
     }
-    setMsg({ type: 'ok', text: 'Password updated cleanly for your merchant cockpit.' });
-    onPasswordUpdated?.();
-    setOldPw('');
-    setNewPw('');
-    setConfirmPw('');
+    setSaving(true);
+    setMsg({ type: '', text: '' });
+    try {
+      await changeAccountPassword({ oldPassword: oldPw, newPassword: newPw });
+      setMsg({ type: 'ok', text: 'Password updated securely in database.' });
+      onPasswordUpdated?.();
+      setOldPw('');
+      setNewPw('');
+      setConfirmPw('');
+    } catch (err) {
+      setMsg({ type: 'error', text: err.message || 'Could not update password.' });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

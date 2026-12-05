@@ -80,6 +80,8 @@ export async function fetchCoupons({
   statusTab = 'all',
   discountType = 'all',
   source = 'all',
+  fromDate = '',
+  toDate = '',
   sortBy = 'created_at',
   sortDir = 'desc',
   page = 1,
@@ -90,6 +92,8 @@ export async function fetchCoupons({
   if (statusTab && statusTab !== 'all') params.set('statusTab', statusTab);
   if (discountType && discountType !== 'all') params.set('discountType', discountType);
   if (source && source !== 'all') params.set('source', source);
+  if (fromDate) params.set('fromDate', fromDate);
+  if (toDate) params.set('toDate', toDate);
   if (sortBy) params.set('sortBy', sortBy);
   if (sortDir) params.set('sortDir', sortDir);
   params.set('page', String(page));

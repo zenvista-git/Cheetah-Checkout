@@ -26,13 +26,13 @@ function formatShortDate(dateObj) {
   return dateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-async function fetchRecentShopifyOrdersWindow(userId, sinceIso) {
+async function fetchRecentShopifyOrdersWindow(userId, sinceIso, untilIso) {
   try {
     const client = await getShopifyClientForUser(userId);
-    const queryStr = `created_at:>=${sinceIso}`;
+    const queryStr = `created_at:>=${sinceIso} created_at:<=${untilIso}`;
     const data = await client.graphql(
       `query DashboardOrders($q: String!) {
-        orders(first: 150, sortKey: CREATED_AT, reverse: true, query: $q) {
+        orders(first: 250, sortKey: CREATED_AT, reverse: true, query: $q) {
           edges {
             node {
               id
@@ -61,20 +61,62 @@ async function fetchRecentShopifyOrdersWindow(userId, sinceIso) {
   }
 }
 
-export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
+function resolveDashboardDateBounds(opts = {}) {
+  const rangeKey = typeof opts === 'string' ? opts : opts.rangeKey || '7d';
+  const now = new Date();
+  let currEnd = new Date(now);
+  let currStart = new Date(now);
+  currStart.setHours(0, 0, 0, 0);
+
+  if (opts && opts.fromDate && opts.toDate) {
+    const parsedFrom = new Date(`${opts.fromDate}T00:00:00`);
+    const parsedTo = new Date(`${opts.toDate}T23:59:59.999`);
+    if (!Number.isNaN(parsedFrom.getTime()) && !Number.isNaN(parsedTo.getTime())) {
+      currStart = parsedFrom;
+      currEnd = parsedTo > now ? now : parsedTo;
+    }
+  } else if (rangeKey === 'today') {
+    // Today midnight -> now
+  } else if (rangeKey === 'yesterday') {
+    currStart.setDate(currStart.getDate() - 1);
+    currEnd = new Date(currStart.getTime() + 86400000 - 1);
+  } else if (rangeKey === '30d' || rangeKey === '1m' || rangeKey === 'this_month') {
+    currStart.setDate(currStart.getDate() - 29);
+  } else if (rangeKey === '6m') {
+    currStart.setMonth(currStart.getMonth() - 6);
+  } else if (rangeKey === '1y' || rangeKey === 'this_year') {
+    currStart.setFullYear(currStart.getFullYear() - 1);
+  } else {
+    currStart.setDate(currStart.getDate() - 6);
+  }
+
+  if (currEnd < currStart) {
+    currEnd = new Date(currStart.getTime() + 86400000 - 1);
+  }
+
+  const spanMs = Math.max(3600000, currEnd.getTime() - currStart.getTime());
+  const prevEnd = new Date(currStart.getTime() - 1);
+  const prevStart = new Date(currStart.getTime() - spanMs);
+  return { rangeKey, currStart, currEnd, prevStart, prevEnd, spanMs };
+}
+
+function formatBucketLabel(dateObj, rangeKey, spanDays) {
+  if (rangeKey === 'today' || spanDays <= 1.2) {
+    return dateObj.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  if (spanDays > 60) {
+    return dateObj.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' });
+  }
+  return formatShortDate(dateObj);
+}
+
+export async function getDashboardOverviewFromLive(user, rangeOpts = '7d') {
   const store = await ensureMerchantStore(user);
   if (!store || store.missingSchema) {
     return { missingSchema: true, store: null };
   }
 
-  const windowDays = rangeKey === '30d' ? 30 : 7;
-  const now = new Date();
-  const currStart = new Date(now);
-  currStart.setUTCDate(currStart.getUTCDate() - windowDays);
-  currStart.setUTCHours(0, 0, 0, 0);
-
-  const prevStart = new Date(currStart);
-  prevStart.setUTCDate(prevStart.getUTCDate() - windowDays);
+  const { rangeKey, currStart, currEnd, prevStart, spanMs } = resolveDashboardDateBounds(rangeOpts);
 
   const [sessionsRes, shopifyRes, configs] = await Promise.all([
     supabase
@@ -82,9 +124,10 @@ export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
       .select('*')
       .eq('store_id', store.id)
       .gte('created_at', prevStart.toISOString())
+      .lte('created_at', currEnd.toISOString())
       .order('created_at', { ascending: false }),
     store.shopify_connected
-      ? fetchRecentShopifyOrdersWindow(user.id, prevStart.toISOString())
+      ? fetchRecentShopifyOrdersWindow(user.id, prevStart.toISOString(), currEnd.toISOString())
       : Promise.resolve({ orders: [], protectedDataPending: false }),
     getAllStoreModuleConfigs(store.id),
   ]);
@@ -96,11 +139,17 @@ export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
   const shopifyOrders = shopifyRes?.orders || [];
   const protectedDataPending = Boolean(shopifyRes?.protectedDataPending);
   const sessions = sessionsRes.data || [];
-  const currSessions = sessions.filter((s) => new Date(s.created_at) >= currStart);
-  const prevSessions = sessions.filter((s) => new Date(s.created_at) < currStart);
+  const currSessions = sessions.filter((s) => {
+    const t = new Date(s.created_at).getTime();
+    return t >= currStart.getTime() && t <= currEnd.getTime();
+  });
+  const prevSessions = sessions.filter((s) => new Date(s.created_at).getTime() < currStart.getTime());
 
-  const currOrders = shopifyOrders.filter((o) => new Date(o.createdAt) >= currStart);
-  const prevOrders = shopifyOrders.filter((o) => new Date(o.createdAt) < currStart);
+  const currOrders = shopifyOrders.filter((o) => {
+    const t = new Date(o.createdAt).getTime();
+    return t >= currStart.getTime() && t <= currEnd.getTime();
+  });
+  const prevOrders = shopifyOrders.filter((o) => new Date(o.createdAt).getTime() < currStart.getTime());
 
   const getAmt = (o) => Number(o?.totalPriceSet?.shopMoney?.amount || 0);
   const currSalesSum = currOrders.reduce((sum, o) => sum + getAmt(o), 0);
@@ -113,15 +162,18 @@ export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
   const currRpv = currSessions.length ? currSalesSum / currSessions.length : 0;
   const prevRpv = prevSessions.length ? prevSalesSum / prevSessions.length : 0;
 
+  const spanDays = spanMs / 86400000;
   const buckets = 8;
-  const bucketSpanMs = ((windowDays + 1) * 86400000) / buckets;
+  const bucketSpanMs = Math.max(60000, spanMs / buckets);
   const currSeriesSales = Array(buckets).fill(0);
   const prevSeriesSales = Array(buckets).fill(0);
   const currSeriesOrders = Array(buckets).fill(0);
   const bucketDates = [];
 
   for (let b = 0; b < buckets; b++) {
-    bucketDates.push(formatShortDate(new Date(currStart.getTime() + b * bucketSpanMs)));
+    bucketDates.push(
+      formatBucketLabel(new Date(currStart.getTime() + b * bucketSpanMs), rangeKey, spanDays)
+    );
   }
 
   const bucketIndex = (ts, startMs) =>
@@ -289,6 +341,32 @@ export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
     };
   });
 
+  // Real average session duration from checkout_sessions timestamps
+  const sessionDurationsSec = currSessions
+    .map((s) => Math.max(0, (new Date(s.updated_at || s.created_at).getTime() - new Date(s.created_at).getTime()) / 1000))
+    .filter((sec) => sec > 0 && sec <= 1800);
+  const avgSessionSec = sessionDurationsSec.length
+    ? sessionDurationsSec.reduce((a, b) => a + b, 0) / sessionDurationsSec.length
+    : 0;
+
+  const formatLegendDate = (d) =>
+    d.getFullYear() !== currEnd.getFullYear() || spanDays > 60
+      ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })
+      : formatShortDate(d);
+
+  const rangeLegendLabel =
+    rangeKey === 'today'
+      ? `Today • ${formatShortDate(currStart)}`
+      : `${formatLegendDate(currStart)} - ${formatLegendDate(currEnd)}`;
+  const prevLegendLabel =
+    rangeKey === 'today'
+      ? 'Yesterday'
+      : rangeKey === '6m'
+      ? 'Prev 6m'
+      : rangeKey === '1y'
+      ? 'Prev 1y'
+      : `Prev ${Math.max(1, Math.round(spanDays))}d`;
+
   return {
     missingSchema: false,
     store,
@@ -302,9 +380,11 @@ export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
       availableCredits: formatInr(store.credits_balance_inr || 0),
       avgCheckoutLatency: `${(avgLatencyMs / 1000).toFixed(2)}s`,
       analytics: {
-        label: `${bucketDates[0]} - ${bucketDates[bucketDates.length - 1]}`,
-        prevLabel: `Prev ${windowDays}d`,
-        currLegend: `${bucketDates[0]} - ${bucketDates[bucketDates.length - 1]}`,
+        label: rangeLegendLabel,
+        prevLabel: prevLegendLabel,
+        currLegend: rangeLegendLabel,
+        fromDate: currStart.toISOString().slice(0, 10),
+        toDate: currEnd.toISOString().slice(0, 10),
         netSales: {
           value: formatInr(currSalesSum),
           delta: salesDelta.delta,
@@ -336,7 +416,7 @@ export async function getDashboardOverviewFromLive(user, rangeKey = '7d') {
           positive: ordersDelta.positive,
           series: currSeriesOrders,
         },
-        avgSession: formatDuration(0),
+        avgSession: formatDuration(avgSessionSec),
         funnel,
         discount: {
           lift: withDiscountCount ? '100.00%' : '0.00%',

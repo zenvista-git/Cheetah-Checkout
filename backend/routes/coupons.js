@@ -23,6 +23,8 @@ router.get(
       source: req.query.source || 'all',
       sortBy: req.query.sortBy || 'created_at',
       sortDir: req.query.sortDir || 'desc',
+      fromDate: req.query.fromDate || '',
+      toDate: req.query.toDate || '',
       page: Number(req.query.page || 1),
       limit: Number(req.query.limit || 10),
     });

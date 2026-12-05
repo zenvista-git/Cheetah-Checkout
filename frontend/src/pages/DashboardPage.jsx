@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
   Bell,
-  Calendar,
   FileDown,
   Menu,
   RefreshCw,
@@ -36,6 +35,8 @@ import ShippingZonesView from '../components/shipping/ShippingZonesView';
 import { useAuth } from '../context/AuthContext';
 import { fetchDashboardOverview } from '../services/dashboardApi';
 import { updateStoreSettings } from '../services/storesApi';
+import DateRangePickerModal from '../components/dashboard/DateRangePickerModal';
+import { resolveDateRangeWindow, toLocalDateInputValue } from '../utils/dateRange';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
@@ -65,6 +66,9 @@ export default function DashboardPage() {
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dateRange, setDateRange] = useState('7d');
+  const [customFrom, setCustomFrom] = useState(() => toLocalDateInputValue());
+  const [customTo, setCustomTo] = useState(() => toLocalDateInputValue());
+  const dateWindow = resolveDateRangeWindow(dateRange, customFrom, customTo);
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [showAlerts, setShowAlerts] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
@@ -102,8 +106,8 @@ export default function DashboardPage() {
     }
   }, [authLoading, isAuthenticated, navigate]);
 
-  const loadOverview = async (range) => {
-    const data = await fetchDashboardOverview(range);
+  const loadOverview = async (win = dateWindow) => {
+    const data = await fetchDashboardOverview(win);
     if (data?.cockpit) {
       setCockpit(data.cockpit);
     }
@@ -114,7 +118,11 @@ export default function DashboardPage() {
     let active = true;
     (async () => {
       try {
-        const data = await fetchDashboardOverview(dateRange);
+        const data = await fetchDashboardOverview({
+          rangeKey: dateRange,
+          fromDate: dateWindow.fromDate,
+          toDate: dateWindow.toDate,
+        });
         if (active && data?.cockpit) {
           setCockpit(data.cockpit);
         }
@@ -127,7 +135,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, dateRange]);
+  }, [isAuthenticated, dateRange, customFrom, customTo]);
 
   const handleSelectSidebarTab = (tabId) => {
     setActiveTab(tabId);
@@ -175,7 +183,7 @@ export default function DashboardPage() {
         await updateStoreSettings(payload);
       }
       await refreshUser();
-      await loadOverview(dateRange);
+      await loadOverview(dateWindow);
       return true;
     } catch {
       return false;
@@ -199,7 +207,7 @@ export default function DashboardPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `cheetah-${name}-${dateRange}.csv`;
+    a.download = `cheetah-${name}-${dateWindow.fromDate}-to-${dateWindow.toDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     setExportNotice(`Exported ${name} report (${analytics.label}).`);
@@ -340,18 +348,14 @@ export default function DashboardPage() {
                     {exportNotice}
                   </span>
                 )}
-                <div className="inline-flex items-center gap-2 rounded-xl border border-[#2B1600]/12 bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-[#2B1600] shadow-xs">
-                  <Calendar className="h-4 w-4 text-[#A76F2E]" />
-                  <select
-                    value={dateRange}
-                    onChange={(e) => setDateRange(e.target.value)}
-                    aria-label="Select analytics date range"
-                    className="cursor-pointer bg-transparent outline-none"
-                  >
-                    <option value="7d">24 Nov 26 - 01 Dec 26 (7d)</option>
-                    <option value="30d">01 Nov 26 - 01 Dec 26 (30d)</option>
-                  </select>
-                </div>
+                <DateRangePickerModal
+                  value={dateWindow}
+                  onApply={({ rangeKey, fromDate, toDate }) => {
+                    setDateRange(rangeKey);
+                    setCustomFrom(fromDate);
+                    setCustomTo(toDate);
+                  }}
+                />
               </div>
             </div>
           )}
@@ -367,7 +371,7 @@ export default function DashboardPage() {
               user={user}
               onBack={() => navigate('/dashboard/orders')}
               onSelectOrder={(nextKey) => handleSelectOrder(nextKey)}
-              onOrderUpdated={() => loadOverview(dateRange)}
+              onOrderUpdated={() => loadOverview(dateWindow)}
             />
           ) : routeCheckoutId ? (
             <AbandonedDetailView
@@ -383,12 +387,12 @@ export default function DashboardPage() {
             />
           ) : activeTab === 'dashboard' ? (
             <div className="space-y-7">
-              <TopKpiRow key={`kpi-${dateRange}`} analytics={analytics} avgCheckoutLatency={cockpit.avgCheckoutLatency} />
+              <TopKpiRow key={`kpi-${dateWindow.fromDate}-${dateWindow.toDate}`} analytics={analytics} avgCheckoutLatency={cockpit.avgCheckoutLatency} />
 
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
                 <div className="xl:col-span-8 flex flex-col [&>*]:flex-1">
                   <NetSalesCard
-                    key={`ns-${dateRange}`}
+                    key={`ns-${dateWindow.fromDate}-${dateWindow.toDate}`}
                     data={analytics.netSales}
                     currLegend={analytics.currLegend}
                     prevLabel={analytics.prevLabel}
@@ -406,7 +410,7 @@ export default function DashboardPage() {
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
                 <div className="xl:col-span-7 flex flex-col [&>*]:flex-1">
                   <ConversionFunnelCard
-                    key={`fun-${dateRange}`}
+                    key={`fun-${dateWindow.fromDate}-${dateWindow.toDate}`}
                     funnel={analytics.funnel}
                     onExport={() => handleExportCsv('conversion-funnel')}
                   />
@@ -558,16 +562,17 @@ export default function DashboardPage() {
           ) : activeTab === 'orders' ? (
             <OrdersLedger
               fallbackOrders={cockpit.recentOrders}
+              dateWindow={dateWindow}
               onSelectOrder={handleSelectOrder}
             />
           ) : activeTab === 'abandoned' ? (
-            <AbandonedLedger onSelectCheckout={handleSelectAbandoned} />
+            <AbandonedLedger dateWindow={dateWindow} onSelectCheckout={handleSelectAbandoned} />
           ) : activeTab === 'shipping' ? (
             <ShippingProfilesView onSelectProfile={handleSelectShippingProfile} />
           ) : activeTab === 'coupons' ? (
-            <CouponsLedger />
+            <CouponsLedger dateWindow={dateWindow} />
           ) : activeTab === 'offers' ? (
-            <PaymentOffersLedger />
+            <PaymentOffersLedger dateWindow={dateWindow} />
           ) : activeTab === 'upsell' ? (
             <UpsellStudioView
               initialSubTab={
@@ -592,6 +597,7 @@ export default function DashboardPage() {
             <SettingsStudioView
               initialTab={routeSettingsTab || 'store'}
               user={user}
+              dateWindow={dateWindow}
               onChangeTab={(sub) => navigate(`/dashboard/settings/${sub}`)}
               onSaveStore={handleSaveStore}
               onOpenCustomizationPayments={() => navigate('/dashboard/customization/payments')}

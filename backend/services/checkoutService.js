@@ -7,7 +7,7 @@ import {
   getShopifyClientByShop,
   resolvePublicStoreByIdentifier,
 } from './shopifyClient.js';
-import { appendStoreLog, getAllStoreModuleConfigs } from './storeService.js';
+import { appendStoreLog, dispatchStoreWebhooks, getAllStoreModuleConfigs } from './storeService.js';
 
 const FUNNEL_RANK = {
   started: 1,
@@ -599,6 +599,28 @@ export async function upsertCheckoutSession(payload = {}) {
       shopper: { name: shopperName, phone: shopperPhone, email: shopperEmail },
       shippingAddress: payload.shippingAddress || null,
     });
+  }
+
+  if (sessionRow.status === 'ABANDONED') {
+    dispatchStoreWebhooks(store, configs, {
+      eventName: 'checkouts/abandoned',
+      statusCode: 200,
+      payload: {
+        sessionId: sessionRow.id,
+        shopperPhone,
+        shopperEmail,
+        cartTotal: sessionRow.cart_total_inr,
+      },
+    }).catch(() => {});
+  } else if (!payload.sessionId) {
+    dispatchStoreWebhooks(store, configs, {
+      eventName: 'checkouts/started',
+      statusCode: 200,
+      payload: {
+        sessionId: sessionRow.id,
+        cartTotal: sessionRow.cart_total_inr,
+      },
+    }).catch(() => {});
   }
 
   const [upsells, shopifyDiscounts, customerLookup] = await Promise.all([
@@ -2006,6 +2028,20 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
         authLatencyMs: finalLatencyMs,
         total: quote.totals.grandTotal,
         via: shopifyOrder.via,
+      },
+    });
+
+    await dispatchStoreWebhooks(store, configs, {
+      eventName: 'orders/create',
+      statusCode: 200,
+      payload: {
+        shopifyOrderId: shopifyOrder.id,
+        orderNumber: shopifyOrder.name,
+        gateway,
+        paymentMethod,
+        total: quote.totals.grandTotal,
+        customerEmail: payload.shopper?.email || '',
+        customerPhone: payload.shopper?.phone || '',
       },
     });
 

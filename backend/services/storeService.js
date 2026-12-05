@@ -199,13 +199,92 @@ export async function appendStoreLog(
   }
 }
 
+export async function dispatchStoreWebhooks(
+  store,
+  configs = {},
+  { eventName = 'checkout/event', statusCode = 200, payload = {} } = {}
+) {
+  if (!supabase || !store?.id) return [];
+  const items = Array.isArray(configs?.integrations?.items) ? configs.integrations.items : [];
+  const targets = items.filter(
+    (it) => it.enabled && typeof it.configKey === 'string' && /^https?:\/\//i.test(it.configKey.trim())
+  );
+
+  const apiVersion = process.env.SHOPIFY_API_VERSION || '2026-01';
+  const results = [];
+
+  if (targets.length === 0) {
+    const shopDomain = store.shopify_domain || store.custom_domain || 'storefront';
+    const dest = `https://${shopDomain}/admin/api/${apiVersion}/webhooks/${eventName}`;
+    await appendStoreLog(store.id, {
+      logType: 'webhook',
+      eventName,
+      actorEmail: dest,
+      statusCode,
+      payload: {
+        destination: dest,
+        event: eventName,
+        version: apiVersion,
+        attempts: 1,
+        ...payload,
+      },
+    });
+    results.push({ destination: dest, statusCode });
+    return results;
+  }
+
+  for (const target of targets) {
+    const url = target.configKey.trim();
+    let code = 200;
+    let errText = '';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CheetahCheckout-Topic': eventName,
+          'X-Shopify-API-Version': apiVersion,
+        },
+        body: JSON.stringify({ event: eventName, shop: store.shopify_domain, ...payload }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      code = res.status;
+    } catch (err) {
+      code = 500;
+      errText = err.message || 'Delivery failed';
+    }
+
+    await appendStoreLog(store.id, {
+      logType: 'webhook',
+      eventName,
+      actorEmail: url,
+      statusCode: code,
+      payload: {
+        destination: url,
+        integrationName: target.name,
+        event: eventName,
+        version: apiVersion,
+        attempts: 1,
+        ...(errText ? { error: errText } : {}),
+        ...payload,
+      },
+    });
+    results.push({ destination: url, statusCode: code });
+  }
+
+  return results;
+}
+
 export async function fetchStoreWorkspaceBundle(user) {
   const store = await ensureMerchantStore(user);
   if (!store || store.missingSchema) {
     return { missingSchema: true, store: null };
   }
 
-  const [moduleConfigs, apiKeysRes, teamRes, logsRes, billingRes] = await Promise.all([
+  const [moduleConfigs, apiKeysRes, teamRes, activityRes, webhookRes, billingRes] = await Promise.all([
     getAllStoreModuleConfigs(store.id),
     supabase
       .from('store_api_keys')
@@ -221,25 +300,33 @@ export async function fetchStoreWorkspaceBundle(user) {
       .from('store_logs')
       .select('id, log_type, event_name, actor_email, status_code, payload, created_at')
       .eq('store_id', store.id)
+      .eq('log_type', 'activity')
+      .neq('event_name', 'checkout:session_meta')
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(100),
+    supabase
+      .from('store_logs')
+      .select('id, log_type, event_name, actor_email, status_code, payload, created_at')
+      .eq('store_id', store.id)
+      .eq('log_type', 'webhook')
+      .order('created_at', { ascending: false })
+      .limit(200),
     supabase
       .from('store_billing_ledger')
       .select('id, entry_type, orders_count, gmv_inr, amount_inr, balance_after_inr, description, created_at')
       .eq('store_id', store.id)
       .order('created_at', { ascending: false })
-      .limit(30),
+      .limit(100),
   ]);
 
-  const logs = logsRes.data || [];
   return {
     missingSchema: false,
     store: sanitizeStoreForClient(store),
     moduleConfigs,
     apiKeys: apiKeysRes.data || [],
     teamUsers: teamRes.data || [],
-    activityLogs: logs.filter((l) => l.log_type === 'activity'),
-    webhookLogs: logs.filter((l) => l.log_type === 'webhook'),
+    activityLogs: activityRes.data || [],
+    webhookLogs: webhookRes.data || [],
     billingLedger: billingRes.data || [],
   };
 }

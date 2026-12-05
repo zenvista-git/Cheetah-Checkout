@@ -134,7 +134,7 @@ function applyClientFallbackFilters(rows, filters) {
   });
 }
 
-export default function OrdersLedger({ fallbackOrders = [], onSelectOrder }) {
+export default function OrdersLedger({ fallbackOrders = [], dateWindow = null, onSelectOrder }) {
   const [orders, setOrders] = useState(() => fallbackOrders.slice(0, PAGE_SIZE));
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -149,8 +149,18 @@ export default function OrdersLedger({ fallbackOrders = [], onSelectOrder }) {
   const [fulfillmentStatus, setFulfillmentStatus] = useState('all');
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(() => dateWindow?.fromDate || '');
+  const [toDate, setToDate] = useState(() => dateWindow?.toDate || '');
+
+  useEffect(() => {
+    if (dateWindow?.fromDate || dateWindow?.toDate) {
+      setFromDate(dateWindow.fromDate || '');
+      setToDate(dateWindow.toDate || '');
+      setDraftFromDate(dateWindow.fromDate || '');
+      setDraftToDate(dateWindow.toDate || '');
+      setPage(1);
+    }
+  }, [dateWindow?.fromDate, dateWindow?.toDate]);
 
   // Sort Popover state
   const [sortBy, setSortBy] = useState('created_at'); // 'created_at' | 'updated_at'

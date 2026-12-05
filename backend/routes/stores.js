@@ -6,8 +6,10 @@ import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { upsertUser, sanitizeUser } from '../services/userStore.js';
 import {
   appendStoreLog,
+  dispatchStoreWebhooks,
   ensureMerchantStore,
   fetchStoreWorkspaceBundle,
+  getAllStoreModuleConfigs,
   sanitizeStoreForClient,
   updateMerchantStoreProfile,
   upsertStoreModuleConfig,
@@ -292,6 +294,29 @@ router.post(
       creditsBalance: nextBalance,
       entry: ledgerRow,
     });
+  })
+);
+
+// POST /api/stores/webhooks/test — Dispatch a real test webhook event and log delivery
+router.post(
+  '/webhooks/test',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const store = await ensureMerchantStore(req.user);
+    if (!store?.id) {
+      throw new AppError('Store not found.', { statusCode: 404, code: 'STORE_NOT_FOUND' });
+    }
+    const configs = await getAllStoreModuleConfigs(store.id);
+    const results = await dispatchStoreWebhooks(store, configs, {
+      eventName: req.body?.eventName || 'orders/test_ping',
+      statusCode: 200,
+      payload: {
+        triggeredBy: req.user.email,
+        test: true,
+        timestamp: new Date().toISOString(),
+      },
+    });
+    return res.json({ success: true, results });
   })
 );
 

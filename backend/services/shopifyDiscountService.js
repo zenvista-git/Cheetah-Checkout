@@ -163,6 +163,8 @@ export async function listShopifyCoupons(user, filters = {}) {
   const statusTab = filters.statusTab || 'all';
   const discountType = filters.discountType || 'all';
   const source = filters.source || 'all';
+  const fromMs = filters.fromDate ? new Date(`${filters.fromDate}T00:00:00`).getTime() : null;
+  const toMs = filters.toDate ? new Date(`${filters.toDate}T23:59:59.999`).getTime() : null;
 
   const filtered = mapped.filter((c) => {
     if (statusTab === 'active' && !c.active) return false;
@@ -171,6 +173,9 @@ export async function listShopifyCoupons(user, filters = {}) {
     if (discountType !== 'all' && c.discountType !== discountType) return false;
     if (source !== 'all' && c.source.toLowerCase() !== source.toLowerCase()) return false;
     if (q && !c.code.toLowerCase().includes(q) && !c.title.toLowerCase().includes(q)) return false;
+    const ms = new Date(c.createdAtIso).getTime();
+    if (fromMs !== null && !Number.isNaN(fromMs) && !Number.isNaN(ms) && ms < fromMs) return false;
+    if (toMs !== null && !Number.isNaN(toMs) && !Number.isNaN(ms) && ms > toMs) return false;
     return true;
   });
 

@@ -81,11 +81,19 @@ export function describePaymentOffer(o) {
   return { setup, condition, eligibility, limits, unit };
 }
 
-export function fetchPaymentOffers({ search = '', statusTab = 'all', scope = 'all' } = {}) {
+export function fetchPaymentOffers({
+  search = '',
+  statusTab = 'all',
+  scope = 'all',
+  fromDate = '',
+  toDate = '',
+} = {}) {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
   if (statusTab && statusTab !== 'all') params.set('statusTab', statusTab);
   if (scope && scope !== 'all') params.set('scope', scope);
+  if (fromDate) params.set('fromDate', fromDate);
+  if (toDate) params.set('toDate', toDate);
   return apiRequest(`/api/offers?${params.toString()}`);
 }
 

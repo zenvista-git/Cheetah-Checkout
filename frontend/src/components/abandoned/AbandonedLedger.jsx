@@ -61,7 +61,7 @@ export function getSessionStateStyle(state) {
   }
 }
 
-export default function AbandonedLedger({ onSelectCheckout }) {
+export default function AbandonedLedger({ dateWindow = null, onSelectCheckout }) {
   const [checkouts, setCheckouts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -72,8 +72,18 @@ export default function AbandonedLedger({ onSelectCheckout }) {
   const [sessionState, setSessionState] = useState('all');
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(() => dateWindow?.fromDate || '');
+  const [toDate, setToDate] = useState(() => dateWindow?.toDate || '');
+
+  useEffect(() => {
+    if (dateWindow?.fromDate || dateWindow?.toDate) {
+      setFromDate(dateWindow.fromDate || '');
+      setToDate(dateWindow.toDate || '');
+      setDraftFromDate(dateWindow.fromDate || '');
+      setDraftToDate(dateWindow.toDate || '');
+      setPage(1);
+    }
+  }, [dateWindow?.fromDate, dateWindow?.toDate]);
 
   const [sortBy, setSortBy] = useState('created_at'); // 'created_at' | 'updated_at' | 'amount'
   const [sortDir, setSortDir] = useState('desc');

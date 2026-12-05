@@ -23,6 +23,7 @@ import {
   revokeStoreApiKey,
   saveLiveStoreMe,
   saveSettings,
+  sendTestStoreWebhook,
   topUpStoreCredits,
 } from '../../services/settingsApi';
 import ShopifyConnectModal from './ShopifyConnectModal';
@@ -57,6 +58,7 @@ const SETTINGS_NAV = [
 export default function SettingsStudioView({
   initialTab = 'store',
   user,
+  dateWindow = null,
   onChangeTab,
   onSaveStore,
   onOpenCustomizationPayments,
@@ -336,6 +338,7 @@ export default function SettingsStudioView({
         {activeSubTab === 'billing' && (
           <BillingUsageTab
             billing={settings.billing}
+            dateWindow={dateWindow}
             onAddCredits={async (amount) => {
               const res = await topUpStoreCredits(amount);
               await hydrateFromBackend();
@@ -383,9 +386,21 @@ export default function SettingsStudioView({
           />
         )}
 
-        {activeSubTab === 'activity' && <ActivityLogsTab logs={settings.activityLogs || []} />}
+        {activeSubTab === 'activity' && (
+          <ActivityLogsTab logs={settings.activityLogs || []} dateWindow={dateWindow} />
+        )}
 
-        {activeSubTab === 'webhook-logs' && <WebhookLogsTab logs={settings.webhookLogs || []} />}
+        {activeSubTab === 'webhook-logs' && (
+          <WebhookLogsTab
+            logs={settings.webhookLogs || []}
+            dateWindow={dateWindow}
+            onSendTestWebhook={async () => {
+              await sendTestStoreWebhook('orders/test_ping');
+              await hydrateFromBackend();
+            }}
+            onRefreshLogs={hydrateFromBackend}
+          />
+        )}
 
         {activeSubTab === 'change-password' && (
           <ChangePasswordTab

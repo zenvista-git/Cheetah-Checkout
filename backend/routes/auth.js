@@ -628,9 +628,54 @@ router.post('/reset-password', async (req, res) => {
   }
 });
 
-// 9. CURRENT USER & LOGOUT
+// 9. CURRENT USER, CHANGE PASSWORD & LOGOUT
 router.get('/me', requireAuth, (req, res) => {
   res.json({ success: true, user: req.user });
+});
+
+router.post('/change-password', requireAuth, async (req, res) => {
+  try {
+    const { oldPassword, newPassword } = req.body || {};
+    if (!newPassword || String(newPassword).length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password must be at least 8 characters long.',
+      });
+    }
+
+    const dbUser = await findUserByEmail(req.user.email);
+    if (!dbUser) {
+      return res.status(404).json({ success: false, message: 'User account not found.' });
+    }
+
+    if (dbUser.password_hash) {
+      if (!oldPassword) {
+        return res.status(400).json({ success: false, message: 'Old password is required.' });
+      }
+      const valid = await bcrypt.compare(String(oldPassword), dbUser.password_hash);
+      if (!valid) {
+        return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
+      }
+    }
+
+    const nextHash = await bcrypt.hash(String(newPassword), 10);
+    await upsertUser(
+      {
+        email: req.user.email,
+        password_hash: nextHash,
+        is_verified: true,
+      },
+      String(newPassword)
+    );
+
+    return res.json({
+      success: true,
+      message: 'Password updated successfully.',
+    });
+  } catch (err) {
+    console.error('[auth/change-password] Error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to update password.' });
+  }
 });
 
 router.post('/logout', (req, res) => {

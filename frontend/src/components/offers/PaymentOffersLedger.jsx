@@ -18,20 +18,27 @@ function getModeSummaryPills(offer) {
   return enabled.length ? enabled : ['Custom'];
 }
 
-export default function PaymentOffersLedger() {
+export default function PaymentOffersLedger({ dateWindow = null }) {
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [statusTab, setStatusTab] = useState('all'); // 'all' | 'active' | 'inactive'
   const [scope, setScope] = useState('all'); // 'all' | 'all_online' | 'individual'
+  const [filterByHeaderDate, setFilterByHeaderDate] = useState(false);
   const [search, setSearch] = useState('');
   const [wizardOffer, setWizardOffer] = useState(null); // null | {} | offer obj
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchPaymentOffers({ search, statusTab, scope })
+    fetchPaymentOffers({
+      search,
+      statusTab,
+      scope,
+      fromDate: filterByHeaderDate ? dateWindow?.fromDate || '' : '',
+      toDate: filterByHeaderDate ? dateWindow?.toDate || '' : '',
+    })
       .then((res) => {
         if (active && Array.isArray(res?.offers)) setOffers(res.offers);
       })
@@ -41,7 +48,7 @@ export default function PaymentOffersLedger() {
     return () => {
       active = false;
     };
-  }, [search, statusTab, scope, refreshTick]);
+  }, [search, statusTab, scope, filterByHeaderDate, dateWindow?.fromDate, dateWindow?.toDate, refreshTick]);
 
   const reload = () => setRefreshTick((t) => t + 1);
 
@@ -119,6 +126,18 @@ export default function PaymentOffersLedger() {
             <option value="all_online">All Online Modes</option>
             <option value="individual">Specific Modes (UPI / Card)</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setFilterByHeaderDate((v) => !v)}
+            className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
+              filterByHeaderDate
+                ? 'border-[#2B1600] bg-[#2B1600] text-[#CFB37F]'
+                : 'border-[#2B1600]/12 bg-[#FAF8F4] text-[#2B1600]/70 hover:border-[#CFB37F]'
+            }`}
+          >
+            {filterByHeaderDate ? `Date: ${dateWindow?.label || 'Active'}` : 'All Dates'}
+          </button>
         </div>
 
         <div className="flex items-center rounded-xl border border-[#2B1600]/12 bg-[#FAF8F4] px-3 py-2 text-xs focus-within:border-[#CFB37F] focus-within:bg-white">

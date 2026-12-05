@@ -25,6 +25,8 @@ router.get(
     const q = String(req.query.search || '').trim().toLowerCase();
     const statusTab = req.query.statusTab || 'all';
     const scope = req.query.scope || 'all';
+    const fromMs = req.query.fromDate ? new Date(`${req.query.fromDate}T00:00:00`).getTime() : null;
+    const toMs = req.query.toDate ? new Date(`${req.query.toDate}T23:59:59.999`).getTime() : null;
 
     const filtered = list.filter((o) => {
       if (statusTab === 'active' && !o.active) return false;
@@ -32,6 +34,11 @@ router.get(
       if (scope !== 'all' && o.applyScope !== scope) return false;
       if (q && !o.code.toLowerCase().includes(q) && !(o.customTitle || '').toLowerCase().includes(q)) {
         return false;
+      }
+      if (o.createdAtIso) {
+        const ms = new Date(o.createdAtIso).getTime();
+        if (fromMs !== null && !Number.isNaN(fromMs) && !Number.isNaN(ms) && ms < fromMs) return false;
+        if (toMs !== null && !Number.isNaN(toMs) && !Number.isNaN(ms) && ms > toMs) return false;
       }
       return true;
     });

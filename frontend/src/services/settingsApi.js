@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import { formatRelativeLogTimestamp } from '../utils/dateRange';
 
 const STORAGE_PREFIX = 'cc_merchant_settings_v2_';
 
@@ -128,6 +129,20 @@ export function deleteStoreTeamMember(memberId) {
 
 export function topUpStoreCredits(amount) {
   return apiRequest('/api/stores/billing/topup', { method: 'POST', body: { amount } });
+}
+
+export function changeAccountPassword({ oldPassword, newPassword }) {
+  return apiRequest('/api/auth/change-password', {
+    method: 'POST',
+    body: { oldPassword, newPassword },
+  });
+}
+
+export function sendTestStoreWebhook(eventName = 'orders/test_ping') {
+  return apiRequest('/api/stores/webhooks/test', {
+    method: 'POST',
+    body: { eventName },
+  });
 }
 
 export function createDefaultSettings(user = {}) {
@@ -289,11 +304,15 @@ export function mergeRemoteWorkspaceIntoSettings(base, workspace = {}) {
       creditsBalance: Number(store.creditsBalanceInr ?? base.billing.creditsBalance ?? 0),
       usageHistory: Array.isArray(workspace.billingLedger)
         ? workspace.billingLedger.map((entry) => ({
+            id: entry.id,
+            entryType: entry.entry_type || 'FEE_DEDUCTION',
+            description: entry.description || '',
             date: new Date(entry.created_at).toLocaleDateString('en-IN', {
               day: '2-digit',
               month: 'short',
               year: 'numeric',
             }),
+            createdAtIso: entry.created_at,
             orders: Number(entry.orders_count || 0),
             dailyGmv: Number(entry.gmv_inr || 0),
             cumulativeGmv: Number(entry.gmv_inr || 0),
@@ -309,17 +328,35 @@ export function mergeRemoteWorkspaceIntoSettings(base, workspace = {}) {
           actor: l.actor_email || 'Merchant',
           email: l.actor_email || '',
           action: l.event_name,
-          date: new Date(l.created_at).toLocaleString('en-IN'),
+          date: formatRelativeLogTimestamp(l.created_at),
+          createdAtIso: l.created_at,
         }))
       : base.activityLogs,
     webhookLogs: Array.isArray(workspace.webhookLogs)
-      ? workspace.webhookLogs.map((l) => ({
-          id: l.id,
-          topic: l.event_name,
-          status: l.status_code,
-          date: new Date(l.created_at).toLocaleString('en-IN'),
-          payload: l.payload,
-        }))
+      ? workspace.webhookLogs.map((l) => {
+          const code = Number(l.status_code || 200);
+          const isOk = code >= 200 && code < 300;
+          const attemptsNum = Number(l.payload?.attempts || 1);
+          return {
+            id: l.id,
+            destination:
+              l.payload?.destination ||
+              l.actor_email ||
+              (store.shopifyDomain
+                ? `https://${store.shopifyDomain}/admin/api/2026-01/webhooks/${l.event_name || 'event'}`
+                : 'Shopify Webhook'),
+            event: l.payload?.event || l.event_name || 'webhook',
+            topic: l.event_name || 'webhook',
+            version: l.payload?.version || '2026-01',
+            statusCode: code,
+            isOk,
+            status: isOk ? `${code} OK` : `${code} ERR`,
+            attempts: `${attemptsNum} ${attemptsNum === 1 ? 'attempt' : 'attempts'}`,
+            date: formatRelativeLogTimestamp(l.created_at),
+            createdAtIso: l.created_at,
+            payload: l.payload,
+          };
+        })
       : base.webhookLogs,
   };
 }

@@ -24,10 +24,11 @@ import {
 import CouponDetailsDrawer from './CouponDetailsDrawer';
 import CouponWizardModal from './CouponWizardModal';
 
-export default function CouponsLedger() {
+export default function CouponsLedger({ dateWindow = null }) {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [filterByHeaderDate, setFilterByHeaderDate] = useState(false);
 
   const [statusTab, setStatusTab] = useState('all'); // 'all' | 'active' | 'inactive' | 'visible'
   const [search, setSearch] = useState('');
@@ -73,12 +74,14 @@ export default function CouponsLedger() {
       statusTab,
       discountType,
       source,
+      fromDate: filterByHeaderDate ? dateWindow?.fromDate || '' : '',
+      toDate: filterByHeaderDate ? dateWindow?.toDate || '' : '',
       sortBy,
       sortDir,
       page,
       limit: rowsPerPage,
     }),
-    [search, statusTab, discountType, source, sortBy, sortDir, page, rowsPerPage]
+    [search, statusTab, discountType, source, filterByHeaderDate, dateWindow?.fromDate, dateWindow?.toDate, sortBy, sortDir, page, rowsPerPage]
   );
 
   useEffect(() => {
@@ -207,6 +210,21 @@ export default function CouponsLedger() {
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFilterByHeaderDate((v) => !v);
+                setPage(1);
+              }}
+              className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                filterByHeaderDate
+                  ? 'border-[#2B1600] bg-[#2B1600] text-[#CFB37F]'
+                  : 'border-[#2B1600]/12 bg-[#FAF8F4] text-[#2B1600]/70 hover:border-[#CFB37F]'
+              }`}
+            >
+              {filterByHeaderDate ? `Date: ${dateWindow?.label || 'Active'}` : 'All Dates'}
+            </button>
 
             {selectedIds.length > 0 && (
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#2B1600]">
