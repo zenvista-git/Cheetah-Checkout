@@ -63,7 +63,10 @@ router.post(
     const result = await triggerAbandonedNudge(
       req.user,
       decodeURIComponent(req.params.checkoutId),
-      req.body?.channel || 'WhatsApp'
+      {
+        channel: req.body?.channel || 'WhatsApp',
+        includeCashfreeLink: req.body?.includeCashfreeLink !== false,
+      }
     );
     return res.json({ success: true, ...result });
   })

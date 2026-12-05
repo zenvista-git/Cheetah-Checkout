@@ -149,7 +149,10 @@ export async function getDashboardOverviewFromLive(user, rangeOpts = '7d') {
     const t = new Date(o.createdAt).getTime();
     return t >= currStart.getTime() && t <= currEnd.getTime();
   });
-  const prevOrders = shopifyOrders.filter((o) => new Date(o.createdAt).getTime() < currStart.getTime());
+  const prevOrders = shopifyOrders.filter((o) => {
+    const t = new Date(o.createdAt).getTime();
+    return t >= prevStart.getTime() && t < currStart.getTime();
+  });
 
   const getAmt = (o) => Number(o?.totalPriceSet?.shopMoney?.amount || 0);
   const currSalesSum = currOrders.reduce((sum, o) => sum + getAmt(o), 0);
@@ -171,9 +174,11 @@ export async function getDashboardOverviewFromLive(user, rangeOpts = '7d') {
   const bucketDates = [];
 
   for (let b = 0; b < buckets; b++) {
-    bucketDates.push(
-      formatBucketLabel(new Date(currStart.getTime() + b * bucketSpanMs), rangeKey, spanDays)
-    );
+    const labelTs =
+      b === buckets - 1
+        ? currEnd.getTime()
+        : currStart.getTime() + (b / (buckets - 1)) * spanMs;
+    bucketDates.push(formatBucketLabel(new Date(labelTs), rangeKey, spanDays));
   }
 
   const bucketIndex = (ts, startMs) =>
@@ -189,8 +194,26 @@ export async function getDashboardOverviewFromLive(user, rangeOpts = '7d') {
     prevSeriesSales[idx] += getAmt(o);
   }
 
+  const computeNiceMaxY = (rawPeak) => {
+    if (rawPeak <= 0) return 1000;
+    const padded = rawPeak * 1.2;
+    const mag = Math.pow(10, Math.floor(Math.log10(padded)));
+    const norm = padded / mag;
+    let niceStep = 10;
+    if (norm <= 1.2) niceStep = 1.2;
+    else if (norm <= 1.6) niceStep = 1.6;
+    else if (norm <= 2) niceStep = 2;
+    else if (norm <= 3) niceStep = 3;
+    else if (norm <= 4) niceStep = 4;
+    else if (norm <= 5) niceStep = 5;
+    else if (norm <= 6) niceStep = 6;
+    else if (norm <= 8) niceStep = 8;
+    const val = Math.ceil((niceStep * mag) / 4) * 4;
+    return Math.max(100, val);
+  };
+
   const maxSeriesVal = Math.max(...currSeriesSales, ...prevSeriesSales, 0);
-  const maxY = maxSeriesVal > 0 ? Math.ceil((maxSeriesVal * 1.15) / 5000) * 5000 : 10000;
+  const maxY = computeNiceMaxY(maxSeriesVal);
 
   // Funnel from real checkout_sessions (0 if no sessions yet — NO dummy numbers)
   const stageRanks = { started: 1, login: 2, address: 3, payment: 4, purchased: 5 };
@@ -393,7 +416,7 @@ export async function getDashboardOverviewFromLive(user, rangeOpts = '7d') {
           maxY,
           current: currSeriesSales.map((v) => Math.round(v)),
           prev: prevSeriesSales.map((v) => Math.round(v)),
-          xLabels: [bucketDates[0], bucketDates[2], bucketDates[4], bucketDates[6]],
+          xLabels: bucketDates,
           dates: bucketDates,
         },
         aov: {

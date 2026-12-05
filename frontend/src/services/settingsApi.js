@@ -167,6 +167,13 @@ export function sendTestStoreWebhook(eventName = 'orders/test_ping') {
   });
 }
 
+export function testPaymentGatewayConnection(payload) {
+  return apiRequest('/api/stores/payment-gateways/test', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function createDefaultSettings(user = {}) {
   const brandName = user?.company_name || user?.name || 'My Store';
   const rawDomain = (user?.store_domain || '').trim().toLowerCase();
@@ -193,26 +200,26 @@ export function createDefaultSettings(user = {}) {
     },
     paymentsConfig: {
       gateways: [
-        { id: 'razorpay', name: 'Razorpay', active: false, intl: false, keyId: '' },
-        { id: 'ccavenue', name: 'CCAvenue', active: false, intl: false, keyId: '' },
-        { id: 'phonepe', name: 'PhonePe', active: false, intl: false, keyId: '' },
-        { id: 'cashfree', name: 'Cashfree Payments', active: false, intl: false, keyId: '' },
-        { id: 'easebuzz', name: 'Easebuzz', active: false, intl: false, keyId: '' },
-        { id: 'payu', name: 'PayU', active: false, intl: false, keyId: '' },
-        { id: 'snapmint', name: 'Snapmint', active: false, intl: false, keyId: '' },
-        { id: 'velocity', name: 'Velocity', active: false, intl: false, keyId: '' },
-        { id: 'decentro', name: 'Decentro', active: false, intl: false, keyId: '' },
-        { id: 'paytm', name: 'Paytm', active: false, intl: false, keyId: '' },
-        { id: 'xpay', name: 'xPay', active: false, intl: true, keyId: '' },
-        { id: 'payglocal', name: 'PayGlocal', active: false, intl: true, keyId: '' },
+        { id: 'razorpay', name: 'Razorpay', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'ccavenue', name: 'CCAvenue', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'phonepe', name: 'PhonePe', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'cashfree', name: 'Cashfree Payments', active: true, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'easebuzz', name: 'Easebuzz', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'payu', name: 'PayU', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'snapmint', name: 'Snapmint', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'velocity', name: 'Velocity', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'decentro', name: 'Decentro', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'paytm', name: 'Paytm', active: false, intl: false, keyId: '', environment: 'SANDBOX' },
+        { id: 'xpay', name: 'xPay', active: false, intl: true, keyId: '', environment: 'SANDBOX' },
+        { id: 'payglocal', name: 'PayGlocal', active: false, intl: true, keyId: '', environment: 'SANDBOX' },
       ],
       routing: {
-        upi: '',
-        emi: '',
-        cards: '',
-        wallets: '',
-        payLater: '',
-        netbanking: '',
+        upi: 'Cashfree Payments',
+        emi: 'Cashfree Payments',
+        cards: 'Cashfree Payments',
+        wallets: 'Cashfree Payments',
+        payLater: 'Cashfree Payments',
+        netbanking: 'Cashfree Payments',
       },
     },
     taxesConfig: {
@@ -278,10 +285,24 @@ export function mergeRemoteWorkspaceIntoSettings(base, workspace = {}) {
       adminTokenMasked: store.adminTokenMasked || '',
       storefrontTokenMasked: store.storefrontTokenMasked || '',
     },
-    paymentsConfig: {
-      ...base.paymentsConfig,
-      ...payCfg,
-    },
+    paymentsConfig: (() => {
+      const baseList = base.paymentsConfig?.gateways || [];
+      const remoteList = Array.isArray(payCfg.gateways) ? payCfg.gateways : [];
+      const remoteById = new Map(remoteList.map((g) => [g.id, g]));
+      const mergedList = baseList.map((bg) => {
+        const rg = remoteById.get(bg.id);
+        return rg ? { ...bg, ...rg } : bg;
+      });
+      return {
+        ...base.paymentsConfig,
+        ...payCfg,
+        gateways: mergedList,
+        routing: {
+          ...(base.paymentsConfig?.routing || {}),
+          ...(payCfg.routing || {}),
+        },
+      };
+    })(),
     taxesConfig: {
       ...base.taxesConfig,
       originState: store.originState ?? base.taxesConfig.originState,

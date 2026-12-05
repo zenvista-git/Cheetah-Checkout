@@ -223,3 +223,106 @@ export async function sendTeamInviteEmail({
     return { success: false, emailSent: false, reason: err.message };
   }
 }
+
+export async function sendAbandonedRecoveryEmail({
+  toEmail,
+  customerName = 'Shopper',
+  storeName = 'CheetahCheckout Store',
+  checkoutNumber = '',
+  amountLabel = '',
+  items = [],
+  recoveryUrl = '',
+  paymentLinkUrl = '',
+}) {
+  if (!isSmtpConfigured()) {
+    console.warn(`[RECOVERY EMAIL SKIPPED - SMTP NOT CONFIGURED] To=${maskEmail(toEmail)}`);
+    return { success: false, emailSent: false, reason: 'SMTP_NOT_CONFIGURED' };
+  }
+
+  const itemRowsHtml = (items || [])
+    .slice(0, 5)
+    .map(
+      (it) => `
+      <tr>
+        <td style="padding:8px 0;border-bottom:1px solid rgba(43,22,0,0.08);font-size:13px;color:#2B1600;">
+          <strong>${it.title || 'Item'}</strong>
+          ${it.variantTitle ? `<br/><span style="font-size:11px;color:rgba(43,22,0,0.55);">${it.variantTitle}</span>` : ''}
+        </td>
+        <td style="padding:8px 0;border-bottom:1px solid rgba(43,22,0,0.08);font-size:13px;text-align:right;color:#2B1600;">
+          ×${it.quantity || 1}
+        </td>
+      </tr>`
+    )
+    .join('');
+
+  const primaryCta = paymentLinkUrl || recoveryUrl;
+  const primaryLabel = paymentLinkUrl ? 'Pay Instantly via Cashfree →' : 'Complete 1-Click Checkout →';
+
+  const html = `
+  <!DOCTYPE html>
+  <html>
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
+  <body style="margin:0;padding:24px;background-color:#FAF8F4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#2B1600;">
+    <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:24px;overflow:hidden;border:1px solid rgba(43,22,0,0.12);box-shadow:0 20px 45px rgba(43,22,0,0.10);">
+      <div style="background:linear-gradient(135deg,#2B1600 0%,#3F2204 100%);padding:28px;">
+        <div style="font-size:24px;font-weight:800;color:#FCF9F2;">
+          ${storeName}
+        </div>
+        <div style="display:inline-block;margin-top:8px;padding:4px 12px;border-radius:9999px;background:rgba(207,179,127,0.16);border:1px solid rgba(207,179,127,0.4);color:#CFB37F;font-size:11px;font-weight:700;text-transform:uppercase;">
+          Reserved Cart ${checkoutNumber || ''}
+        </div>
+      </div>
+
+      <div style="padding:28px;">
+        <h2 style="margin:0 0 10px 0;font-size:20px;font-weight:800;color:#2B1600;">Your cart is waiting, ${customerName}!</h2>
+        <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:rgba(43,22,0,0.78);">
+          Complete your checkout of <strong style="color:#2B1600;">${amountLabel}</strong> in one click before items sell out.
+        </p>
+
+        ${itemRowsHtml ? `<table style="width:100%;border-collapse:collapse;margin-bottom:20px;">${itemRowsHtml}</table>` : ''}
+
+        <div style="text-align:center;margin:24px 0 14px 0;">
+          <a href="${primaryCta}" style="display:inline-block;background:#2B1600;color:#CFB37F;text-decoration:none;font-weight:800;font-size:14px;padding:14px 26px;border-radius:12px;">
+            ${primaryLabel}
+          </a>
+        </div>
+
+        ${
+          paymentLinkUrl && recoveryUrl
+            ? `<div style="text-align:center;margin-bottom:18px;">
+                <a href="${recoveryUrl}" style="font-size:12px;font-weight:700;color:#A76F2E;text-decoration:underline;">
+                  Or reopen your pre-filled 1-Click Checkout Drawer →
+                </a>
+              </div>`
+            : ''
+        }
+      </div>
+
+      <div style="background:#FAF8F4;border-top:1px solid rgba(43,22,0,0.08);padding:14px 24px;text-align:center;font-size:11px;color:rgba(43,22,0,0.55);">
+        Secured by CheetahCheckout &amp; Cashfree Payments
+      </div>
+    </div>
+  </body>
+  </html>`;
+
+  try {
+    const transporter = createTransporter();
+    const fromAddress =
+      process.env.MAIL_FROM ||
+      process.env.EMAIL_FROM ||
+      `"${storeName}" <${process.env.SMTP_USER}>`;
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject: `Complete your ${amountLabel} order on ${storeName}`,
+      text: `Hi ${customerName}, finish your ${amountLabel} order on ${storeName}: ${primaryCta}`,
+      html,
+    });
+    console.log(`[Recovery Email Sent] id=${info.messageId} to=${maskEmail(toEmail)}`);
+    return { success: true, emailSent: true, messageId: info.messageId };
+  } catch (err) {
+    console.error(`[Recovery Email Failed] to=${maskEmail(toEmail)}:`, err.message);
+    return { success: false, emailSent: false, reason: err.message };
+  }
+}

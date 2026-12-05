@@ -159,19 +159,25 @@ export function buildStorefrontLauncherScript({ apiBaseUrl = '' } = {}) {
       .replace(/"/g, '&quot;');
   }
 
-  function markAbandonedIfNeeded() {
+  function markAbandonedIfNeeded(reasonText) {
     if (!state.sessionId || state.converted) return;
     try {
       var payload = JSON.stringify({
         shop: SHOP,
         sessionId: state.sessionId,
-        status: 'ABANDONED',
+        funnelStage: state.step === 'success' ? 'payment' : state.step,
+        reason: reasonText || 'Shopper closed checkout before payment completion',
+        shopper: state.shopper,
+        shippingAddress: state.shippingAddress,
+        cartItems: state.items,
+        couponCode: state.couponCode,
+        paymentMethod: state.paymentMethod,
       });
       if (navigator.sendBeacon) {
         var blob = new Blob([payload], { type: 'application/json' });
-        navigator.sendBeacon(API_BASE + '/api/checkout/session', blob);
+        navigator.sendBeacon(API_BASE + '/api/checkout/abandon', blob);
       } else {
-        fetch(API_BASE + '/api/checkout/session', {
+        fetch(API_BASE + '/api/checkout/abandon', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: payload,
@@ -179,6 +185,32 @@ export function buildStorefrontLauncherScript({ apiBaseUrl = '' } = {}) {
         });
       }
     } catch (e) {}
+  }
+
+  function ensureCashfreeSdk() {
+    if (typeof window.Cashfree === 'function') return Promise.resolve(window.Cashfree);
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector('script[src*="sdk.cashfree.com/js/v3/cashfree.js"]');
+      if (existing) {
+        var poll = function () {
+          if (typeof window.Cashfree === 'function') resolve(window.Cashfree);
+          else setTimeout(poll, 60);
+        };
+        poll();
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+      s.async = true;
+      s.onload = function () {
+        if (typeof window.Cashfree === 'function') resolve(window.Cashfree);
+        else reject(new Error('Cashfree SDK unavailable.'));
+      };
+      s.onerror = function () {
+        reject(new Error('Unable to load Cashfree SDK.'));
+      };
+      document.head.appendChild(s);
+    });
   }
 
   window.addEventListener('beforeunload', markAbandonedIfNeeded);
@@ -382,6 +414,20 @@ export function buildStorefrontLauncherScript({ apiBaseUrl = '' } = {}) {
         },
       });
 
+      if (initRes.mode === 'cashfree_pg' && initRes.paymentSessionId) {
+        var CfCtor = await ensureCashfreeSdk();
+        var cf = CfCtor({ mode: initRes.environment === 'PRODUCTION' ? 'production' : 'sandbox' });
+        var cfResult = await cf.checkout({
+          paymentSessionId: initRes.paymentSessionId,
+          redirectTarget: '_modal',
+        });
+        if (cfResult && cfResult.error) {
+          var dropMsg = cfResult.error.message || 'Payment window closed in Cashfree.';
+          markAbandonedIfNeeded(dropMsg);
+          throw new Error(dropMsg);
+        }
+      }
+
       var verifyPayload = {
         shop: SHOP,
         sessionId: state.sessionId,
@@ -390,9 +436,10 @@ export function buildStorefrontLauncherScript({ apiBaseUrl = '' } = {}) {
         paymentMethod: state.paymentMethod,
         gateway: initRes.gateway,
         gatewayOrderId: initRes.gatewayOrderId,
-        gatewayPaymentId: initRes.suggestedPaymentId || ('pay_' + Date.now()),
+        gatewayPaymentId: initRes.suggestedPaymentId || '',
         signature: initRes.sandboxSignature || initRes.confirmationToken || '',
         confirmationToken: initRes.confirmationToken || '',
+        codConfirmed: state.paymentMethod === 'cod',
         initiatedAtMs: initRes.initiatedAtMs,
         shippingAddress: state.shippingAddress,
         shippingRateId: state.shippingRateId,

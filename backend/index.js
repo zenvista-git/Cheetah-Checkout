@@ -14,7 +14,7 @@ import offersRoutes from './routes/offers.js';
 import upsellRoutes from './routes/upsell.js';
 import customizationRoutes from './routes/customization.js';
 import rtoRoutes from './routes/rto.js';
-import checkoutRoutes from './routes/checkout.js';
+import checkoutRoutes, { cashfreeWebhookRouter } from './routes/checkout.js';
 import shopifyRoutes, { shopifyWebhookRouter } from './routes/shopify.js';
 import {
   asyncHandler,
@@ -55,11 +55,17 @@ app.use(
 );
 app.use(morgan('dev'));
 
-// IMPORTANT: Mount Shopify Webhooks with raw body BEFORE express.json() so HMAC verification stays exact
+// IMPORTANT: Mount Webhooks with raw body BEFORE express.json() so HMAC verification stays exact
 app.use(
   '/api/shopify/webhooks',
   express.raw({ type: 'application/json', limit: '2mb' }),
   shopifyWebhookRouter
+);
+
+app.use(
+  '/api/checkout/webhooks/cashfree',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  cashfreeWebhookRouter
 );
 
 app.use(express.json({ limit: '5mb' }));

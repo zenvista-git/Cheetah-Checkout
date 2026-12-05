@@ -39,9 +39,9 @@ export function postAbandonedComment(checkoutId, message) {
   });
 }
 
-export function sendRecoveryNudge(checkoutId, channel = 'WhatsApp') {
+export function sendRecoveryNudge(checkoutId, channel = 'WhatsApp', includeCashfreeLink = true) {
   return apiRequest(`/api/abandoned/${encodeURIComponent(checkoutId)}/nudge`, {
     method: 'POST',
-    body: { channel },
+    body: { channel, includeCashfreeLink },
   });
 }

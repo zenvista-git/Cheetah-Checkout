@@ -25,6 +25,7 @@ import {
   saveLiveStoreMe,
   saveSettings,
   sendTestStoreWebhook,
+  testPaymentGatewayConnection,
   topUpStoreCredits,
   updateStoreTeamMember,
 } from '../../services/settingsApi';
@@ -138,10 +139,19 @@ export default function SettingsStudioView({
 
     if (remotePatch) {
       try {
-        await saveLiveStoreMe({
+        const res = await saveLiveStoreMe({
           ...remotePatch,
           ...(activityLabel ? { activityLabel } : {}),
         });
+        if (res?.moduleKey === 'payment_gateways' && res?.moduleConfig) {
+          setSettings((prev) => {
+            const nextPay = { ...prev.paymentsConfig, ...res.moduleConfig };
+            const updated = { ...prev, paymentsConfig: nextPay };
+            saveSettings(updated, user);
+            return updated;
+          });
+        }
+        return res;
       } catch (err) {
         console.warn('[Settings] Remote persist skipped:', err.message);
       }
@@ -249,6 +259,11 @@ export default function SettingsStudioView({
           <PaymentsGatewayTab
             paymentsConfig={settings.paymentsConfig}
             onOpenCustomizationPayments={onOpenCustomizationPayments}
+            onTestGateway={async (payload) => {
+              const res = await testPaymentGatewayConnection(payload);
+              await hydrateFromBackend();
+              return res;
+            }}
             onUpdatePayments={(patch, logText) =>
               commitUpdate(
                 (prev) => ({ ...prev, paymentsConfig: { ...prev.paymentsConfig, ...patch } }),

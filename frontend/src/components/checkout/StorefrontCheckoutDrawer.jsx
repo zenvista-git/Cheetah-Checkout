@@ -21,11 +21,42 @@ import {
 import {
   fetchCheckoutQuote,
   initiateCheckoutPayment,
+  recordCheckoutAbandonment,
   sendCheckoutOtp,
   upsertCheckoutSession,
   verifyCheckoutOtp,
   verifyCheckoutPayment,
 } from '../../services/checkoutApi';
+
+let cashfreeSdkPromise = null;
+function loadCashfreeSdk() {
+  if (typeof window !== 'undefined' && typeof window.Cashfree === 'function') {
+    return Promise.resolve(window.Cashfree);
+  }
+  if (!cashfreeSdkPromise) {
+    cashfreeSdkPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[src*="sdk.cashfree.com/js/v3/cashfree.js"]');
+      if (existing) {
+        const waitReady = () =>
+          typeof window.Cashfree === 'function'
+            ? resolve(window.Cashfree)
+            : setTimeout(waitReady, 60);
+        waitReady();
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+      script.async = true;
+      script.onload = () => {
+        if (typeof window.Cashfree === 'function') resolve(window.Cashfree);
+        else reject(new Error('Cashfree SDK loaded without window.Cashfree.'));
+      };
+      script.onerror = () => reject(new Error('Failed to load Cashfree Checkout SDK.'));
+      document.head.appendChild(script);
+    });
+  }
+  return cashfreeSdkPromise;
+}
 
 const INDIAN_STATES = [
   'Andhra Pradesh',
@@ -52,7 +83,14 @@ const INDIAN_STATES = [
   'West Bengal',
 ];
 
-export default function StorefrontCheckoutDrawer({ open, shop, initialItems = [], onClose, onOrderComplete }) {
+export default function StorefrontCheckoutDrawer({
+  open,
+  shop,
+  initialItems = [],
+  recoveryData = null,
+  onClose,
+  onOrderComplete,
+}) {
   const [step, setStep] = useState('login'); // 'login' | 'address' | 'payments' | 'success'
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState('');
@@ -116,22 +154,51 @@ export default function StorefrontCheckoutDrawer({ open, shop, initialItems = []
     (async () => {
       setLoading(true);
       setError('');
-      setStep('login');
+      setStep(recoveryData?.shippingAddress ? 'payments' : 'login');
       setConverted(false);
       setOrderResult(null);
       setOtpState({ sent: false, challengeToken: '', otp: '', devTestOtp: '' });
       setSavedAddresses([]);
+
+      const initialShopper = recoveryData?.shopper || { name: '', phone: '', email: '' };
+      const initialAddr = recoveryData?.shippingAddress
+        ? {
+            fullName: recoveryData.shippingAddress.fullName || initialShopper.name || '',
+            line1: recoveryData.shippingAddress.line1 || '',
+            line2: recoveryData.shippingAddress.line2 || '',
+            city: recoveryData.shippingAddress.city || '',
+            state: recoveryData.shippingAddress.state || 'Maharashtra',
+            postalCode: recoveryData.shippingAddress.postalCode || '',
+            countryCode: recoveryData.shippingAddress.countryCode || 'IN',
+            phone: recoveryData.shippingAddress.phone || initialShopper.phone || '',
+          }
+        : shippingAddress;
+      const initialCoupon = recoveryData?.couponCode || '';
+      const initialPm = recoveryData?.paymentMethod || paymentMethod;
+
+      if (recoveryData) {
+        setShopper(initialShopper);
+        setShippingAddress(initialAddr);
+        setAppliedCouponCode(initialCoupon);
+        setCouponInput(initialCoupon);
+        setPaymentMethod(initialPm);
+      }
+
       try {
         const res = await upsertCheckoutSession({
           shop,
-          funnelStage: 'started',
+          sessionId: recoveryData?.sessionId || undefined,
+          funnelStage: recoveryData?.shippingAddress ? 'payment' : 'started',
           cartItems: initialItems,
+          shopper: initialShopper,
+          shippingAddress: recoveryData?.shippingAddress || undefined,
+          couponCode: initialCoupon,
           utm: {
             source: new URLSearchParams(window.location.search).get('utm_source') || 'direct',
           },
         });
         if (!active) return;
-        setSessionId(res.session?.id || null);
+        setSessionId(res.session?.id || recoveryData?.sessionId || null);
         setStoreInfo(res.store || {});
         setCustomization(res.customization || {});
         setUpsells(res.upsells || []);
@@ -141,15 +208,32 @@ export default function StorefrontCheckoutDrawer({ open, shop, initialItems = []
 
         const q = await fetchCheckoutQuote({
           shop,
-          sessionId: res.session?.id,
+          sessionId: res.session?.id || recoveryData?.sessionId,
           cartItems: hydrated,
-          paymentMethod,
-          shippingAddress,
-          shopper,
+          couponCode: initialCoupon,
+          paymentMethod: initialPm,
+          shippingAddress: initialAddr,
+          shopper: initialShopper,
         });
         if (!active) return;
-        setQuote(q);
-        if (q.items?.length) setItems(q.items);
+        if (q && q.codEligibility?.allowed === false && initialPm === 'cod') {
+          setPaymentMethod('upi');
+          const nextQ = await fetchCheckoutQuote({
+            shop,
+            sessionId: res.session?.id || recoveryData?.sessionId,
+            cartItems: hydrated,
+            couponCode: initialCoupon,
+            paymentMethod: 'upi',
+            shippingAddress: initialAddr,
+            shopper: initialShopper,
+          });
+          if (!active) return;
+          setQuote(nextQ);
+          if (nextQ.items?.length) setItems(nextQ.items);
+        } else {
+          setQuote(q);
+          if (q.items?.length) setItems(q.items);
+        }
       } catch (err) {
         if (active) setError(err.message || 'Failed to launch 1-Click Checkout.');
       } finally {
@@ -160,14 +244,20 @@ export default function StorefrontCheckoutDrawer({ open, shop, initialItems = []
     return () => {
       active = false;
     };
-  }, [open, shop, initialItems]);
+  }, [open, shop, initialItems, recoveryData]);
 
   const handleClose = () => {
     if (sessionId && !converted) {
-      upsertCheckoutSession({
+      recordCheckoutAbandonment({
         shop,
         sessionId,
-        status: 'ABANDONED',
+        funnelStage: step === 'success' ? 'payment' : step,
+        reason: 'Shopper closed 1-Click Checkout drawer before payment confirmation',
+        shopper,
+        shippingAddress,
+        cartItems: items,
+        couponCode: appliedCouponCode,
+        paymentMethod,
       }).catch(() => {});
     }
     onClose?.();
@@ -350,6 +440,7 @@ export default function StorefrontCheckoutDrawer({ open, shop, initialItems = []
       const initRes = await initiateCheckoutPayment({
         shop,
         sessionId,
+        abandonedCheckoutId: recoveryData?.recoverId || '',
         cartItems: items,
         couponCode: appliedCouponCode,
         paymentMethod,
@@ -358,15 +449,47 @@ export default function StorefrontCheckoutDrawer({ open, shop, initialItems = []
         shopper,
       });
 
+      if (initRes.mode === 'cashfree_pg' && initRes.paymentSessionId) {
+        const CashfreeCtor = await loadCashfreeSdk();
+        const cashfree = CashfreeCtor({
+          mode: initRes.environment === 'PRODUCTION' ? 'production' : 'sandbox',
+        });
+
+        const cfResult = await cashfree.checkout({
+          paymentSessionId: initRes.paymentSessionId,
+          redirectTarget: '_modal',
+        });
+
+        if (cfResult?.error) {
+          const dropReason =
+            cfResult.error.message || 'Payment window closed or cancelled in Cashfree.';
+          await recordCheckoutAbandonment({
+            shop,
+            sessionId,
+            gatewayOrderId: initRes.gatewayOrderId,
+            funnelStage: 'payment',
+            reason: dropReason,
+            shopper,
+            shippingAddress,
+            cartItems: items,
+            couponCode: appliedCouponCode,
+            paymentMethod,
+          }).catch(() => {});
+          setError(dropReason);
+          return;
+        }
+      }
+
       const verifyRes = await verifyCheckoutPayment({
         shop,
         sessionId,
+        recoverId: recoveryData?.recoverId || '',
         cartItems: items,
         couponCode: appliedCouponCode,
         paymentMethod,
         gateway: initRes.gateway,
         gatewayOrderId: initRes.gatewayOrderId,
-        gatewayPaymentId: initRes.suggestedPaymentId || `pay_${Date.now()}`,
+        gatewayPaymentId: initRes.suggestedPaymentId || '',
         signature: initRes.sandboxSignature || initRes.confirmationToken || '',
         confirmationToken: initRes.confirmationToken || '',
         codConfirmed: paymentMethod === 'cod',

@@ -1,7 +1,16 @@
+import crypto from 'crypto';
 import { supabase } from '../config/supabase.js';
 import { AppError } from '../middleware/errorHandler.js';
+import {
+  createCashfreePaymentLink,
+  resolveCashfreeCredentials,
+  upsertPaymentTransaction,
+} from './cashfreeService.js';
+import { signCheckoutRecoveryToken } from './checkoutService.js';
+import { sendAbandonedRecoveryEmail } from './emailService.js';
 import { getShopifyClientForUser } from './shopifyClient.js';
-import { appendStoreLog, ensureMerchantStore } from './storeService.js';
+import { getShopifyEnvConfig } from './shopifyCrypto.js';
+import { appendStoreLog, ensureMerchantStore, getAllStoreModuleConfigs } from './storeService.js';
 
 function formatCheckoutDate(iso) {
   if (!iso) return '—';
@@ -43,13 +52,22 @@ async function fetchAbandonedActivityMap(storeId) {
     .select('id, event_name, actor_email, payload, created_at')
     .eq('store_id', storeId)
     .eq('log_type', 'activity')
-    .in('event_name', ['abandoned:comment', 'abandoned:nudge'])
+    .in('event_name', ['abandoned:comment', 'abandoned:nudge', 'abandoned:recovered', 'checkout:session_meta'])
     .order('created_at', { ascending: false })
-    .limit(200);
+    .limit(250);
 
   const commentsByCheckout = {};
   const nudgeByCheckout = {};
+  const recoveredByCheckout = {};
+  const sessionMetaById = {};
   for (const row of data || []) {
+    if (row.event_name === 'checkout:session_meta' && row.payload?.sessionId) {
+      if (!sessionMetaById[row.payload.sessionId] && row.payload.shippingAddress) {
+        sessionMetaById[row.payload.sessionId] = row.payload.shippingAddress;
+      }
+      continue;
+    }
+
     const cid = row.payload?.checkoutId;
     if (!cid) continue;
     if (row.event_name === 'abandoned:comment') {
@@ -69,10 +87,20 @@ async function fetchAbandonedActivityMap(storeId) {
         channel: row.payload?.channel || 'WhatsApp',
         sentAtIso: row.created_at,
         sentAtLabel: formatCheckoutDate(row.created_at),
+        paymentLinkUrl: row.payload?.paymentLinkUrl || '',
+        recoveryUrl: row.payload?.recoveryUrl || '',
+        whatsappUrl: row.payload?.whatsappUrl || '',
+        emailSent: Boolean(row.payload?.emailSent),
+      };
+    } else if (row.event_name === 'abandoned:recovered' && !recoveredByCheckout[cid]) {
+      recoveredByCheckout[cid] = {
+        orderNumber: row.payload?.orderNumber || '',
+        shopifyOrderId: row.payload?.shopifyOrderId || '',
+        recoveredAt: formatCheckoutDate(row.created_at),
       };
     }
   }
-  return { commentsByCheckout, nudgeByCheckout };
+  return { commentsByCheckout, nudgeByCheckout, recoveredByCheckout, sessionMetaById };
 }
 
 async function fetchLiveShopifyAbandoned(userId) {
@@ -220,24 +248,39 @@ async function getCombinedAbandonedRows(user) {
       : Promise.resolve({ protectedDataPending: false, rows: [] }),
   ]);
 
+  const envCfg = getShopifyEnvConfig();
+  const shopSlug = encodeURIComponent(store.shopify_domain || store.id);
+  const buildRecoveryUrl = (cid) => {
+    const rt = signCheckoutRecoveryToken({ storeId: store.id, checkoutId: cid });
+    return `${envCfg.clientUrl}/checkout/${shopSlug}?recover=${encodeURIComponent(cid)}&rt=${encodeURIComponent(rt)}`;
+  };
+
   const dbRows = (sessionsRes.data || []).map((s) => {
     const items = Array.isArray(s.cart_items) ? s.cart_items : [];
     const total = Number(s.cart_total_inr || 0);
+    const sa =
+      s.shipping_address && Object.keys(s.shipping_address).length > 0
+        ? s.shipping_address
+        : activityMap.sessionMetaById[s.id] || null;
+    const stateLabel = s.failure_reason ? 'Payment Failed' : mapStageToSessionState(s.funnel_stage);
+
     return {
       id: s.id,
       rawId: s.id,
       checkoutNumber: s.shopify_checkout_token || `#CHK-${s.id.slice(0, 6).toUpperCase()}`,
-      customer: s.shopper_name || s.shopper_phone || 'Shopper',
+      customer: s.shopper_name || s.shopper_phone || sa?.fullName || 'Shopper',
       email: s.shopper_email || '',
-      phone: s.shopper_phone || '',
+      phone: s.shopper_phone || sa?.phone || '',
       amount: formatMoney(total),
       rawAmount: total,
-      sessionState: mapStageToSessionState(s.funnel_stage),
+      sessionState: stateLabel,
+      failureReason: s.failure_reason || '',
       date: formatCheckoutDate(s.created_at),
       updatedAt: formatCheckoutDate(s.updated_at || s.created_at),
       createdAtIso: s.created_at,
       updatedAtIso: s.updated_at || s.created_at,
-      recoveryUrl: store.shopify_domain ? `https://${store.shopify_domain}/cart` : '',
+      recoveryUrl: buildRecoveryUrl(s.id),
+      cashfreePaymentLinkUrl: s.cashfree_payment_link_url || '',
       items,
       summary: {
         itemCount: items.reduce((sum, it) => sum + Number(it.quantity || 1), 0),
@@ -248,11 +291,11 @@ async function getCombinedAbandonedRows(user) {
         total,
       },
       customerProfile: {
-        name: s.shopper_name || 'Guest Shopper',
+        name: s.shopper_name || sa?.fullName || 'Guest Shopper',
         orderCountLabel: '1-Click Checkout Session',
         email: s.shopper_email || '',
-        phone: s.shopper_phone || '',
-        shippingAddress: null,
+        phone: s.shopper_phone || sa?.phone || '',
+        shippingAddress: sa,
       },
       attribution: {
         landingPage: '/',
@@ -264,10 +307,19 @@ async function getCombinedAbandonedRows(user) {
     };
   });
 
-  const combined = [...dbRows, ...shopifyRes.rows].map((row) => ({
-    ...row,
-    nudgeInfo: activityMap.nudgeByCheckout[row.id] || null,
-  }));
+  const combined = [...dbRows, ...shopifyRes.rows].map((row) => {
+    const cid = row.rawId || row.id;
+    const nudge = activityMap.nudgeByCheckout[row.id] || activityMap.nudgeByCheckout[cid] || null;
+    const rec = activityMap.recoveredByCheckout[row.id] || activityMap.recoveredByCheckout[cid] || null;
+    return {
+      ...row,
+      shopifyRecoveryUrl: row.recoveryUrl || '',
+      recoveryUrl: buildRecoveryUrl(cid),
+      cashfreePaymentLinkUrl: nudge?.paymentLinkUrl || row.cashfreePaymentLinkUrl || '',
+      nudgeInfo: nudge,
+      recoveredInfo: rec,
+    };
+  });
 
   return {
     shopifyConnected: Boolean(store.shopify_connected),
@@ -356,12 +408,38 @@ export async function getAbandonedCheckoutDetails(user, checkoutKey) {
 
   const row = rows[idx];
   const baseTimeline = [
+    ...(row.recoveredInfo
+      ? [
+          {
+            id: `sys-recovered-${row.id}`,
+            eventType: 'system',
+            authorInitials: 'CF',
+            authorName: 'Cashfree Recovery',
+            message: `Checkout recovered & converted to Shopify order ${row.recoveredInfo.orderNumber}`,
+            time: row.recoveredInfo.recoveredAt,
+          },
+        ]
+      : []),
+    ...(row.nudgeInfo
+      ? [
+          {
+            id: `sys-nudge-${row.id}`,
+            eventType: 'system',
+            authorInitials: row.nudgeInfo.channel === 'Email' ? 'EM' : 'WA',
+            authorName: 'Recovery Engine',
+            message: `${row.nudgeInfo.channel} nudge triggered${row.nudgeInfo.paymentLinkUrl ? ' with Cashfree Pay Link' : ''}`,
+            time: row.nudgeInfo.sentAtLabel,
+          },
+        ]
+      : []),
     {
       id: `sys-created-${row.id}`,
       eventType: 'system',
       authorInitials: 'CC',
       authorName: 'CheetahCheckout',
-      message: `Checkout abandoned at stage: ${row.sessionState}`,
+      message: row.failureReason
+        ? `Checkout dropped (${row.failureReason})`
+        : `Checkout abandoned at stage: ${row.sessionState}`,
       time: row.date,
     },
   ];
@@ -410,9 +488,126 @@ export async function addAbandonedComment(user, checkoutId, message) {
   };
 }
 
-export async function triggerAbandonedNudge(user, checkoutId, channel = 'WhatsApp') {
+export async function triggerAbandonedNudge(
+  user,
+  checkoutId,
+  channelOrOpts = 'WhatsApp'
+) {
+  const opts =
+    typeof channelOrOpts === 'string'
+      ? { channel: channelOrOpts, includeCashfreeLink: true }
+      : channelOrOpts || {};
+  const channel = opts.channel || 'WhatsApp';
+  const includeCashfreeLink = opts.includeCashfreeLink !== false;
+
   const store = await ensureMerchantStore(user);
   const nowIso = new Date().toISOString();
+  const envCfg = getShopifyEnvConfig();
+  const shopSlug = encodeURIComponent(store.shopify_domain || store.id);
+  const rt = signCheckoutRecoveryToken({ storeId: store.id, checkoutId });
+  const recoveryUrl = `${envCfg.clientUrl}/checkout/${shopSlug}?recover=${encodeURIComponent(checkoutId)}&rt=${encodeURIComponent(rt)}`;
+
+  const details = await getAbandonedCheckoutDetails(user, checkoutId).catch(() => null);
+  const configs = await getAllStoreModuleConfigs(store.id);
+  const creds = resolveCashfreeCredentials(store, configs);
+
+  let paymentLinkUrl = details?.cashfreePaymentLinkUrl || '';
+  let linkId = '';
+  let linkError = '';
+
+  if (includeCashfreeLink && creds.configured && details && Number(details.rawAmount || 0) >= 1) {
+    try {
+      linkId = `cflink_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const isUuid = /^[0-9a-f-]{36}$/i.test(String(details.id || checkoutId));
+      const cfLink = await createCashfreePaymentLink({
+        creds,
+        linkId,
+        amountInr: details.rawAmount,
+        currency: store.currency || 'INR',
+        customer: {
+          name: details.customer || details.customerProfile?.name || 'Shopper',
+          phone: details.phone || details.customerProfile?.phone || '',
+          email: details.email || details.customerProfile?.email || '',
+        },
+        purpose: `Complete ${details.checkoutNumber} (${store.store_name || store.shopify_domain})`,
+        returnUrl: `${envCfg.clientUrl}/checkout/${shopSlug}?cf_link_paid=${encodeURIComponent(linkId)}&recover=${encodeURIComponent(details.id)}`,
+        notifyUrl: `${envCfg.appUrl}/api/checkout/webhooks/cashfree`,
+        linkNotes: {
+          storeId: store.id,
+          abandonedCheckoutId: String(details.id),
+          sessionId: isUuid ? String(details.id) : '',
+        },
+      });
+
+      paymentLinkUrl = cfLink.linkUrl;
+
+      await upsertPaymentTransaction({
+        store_id: store.id,
+        session_id: isUuid ? String(details.id) : null,
+        abandoned_checkout_id: String(details.id),
+        gateway: 'cashfree',
+        environment: creds.environment,
+        gateway_order_id: linkId,
+        payment_link_id: linkId,
+        payment_link_url: paymentLinkUrl,
+        payment_method: 'payment_link',
+        amount_inr: Number(details.rawAmount || 0),
+        currency: store.currency || 'INR',
+        status: 'CREATED',
+        customer_snapshot: {
+          shopper: {
+            name: details.customer,
+            email: details.email,
+            phone: details.phone,
+          },
+          shippingAddress: details.customerProfile?.shippingAddress || {},
+        },
+        cart_snapshot: details.items || [],
+      });
+
+      if (isUuid) {
+        await supabase
+          .from('checkout_sessions')
+          .update({
+            cashfree_payment_link_id: linkId,
+            cashfree_payment_link_url: paymentLinkUrl,
+            recovery_token: rt,
+            recovery_channel: channel,
+            recovery_sent_at: nowIso,
+          })
+          .eq('id', details.id)
+          .eq('store_id', store.id)
+          .then(() => {}, () => {});
+      }
+    } catch (err) {
+      linkError = err.message || 'Cashfree link generation skipped';
+      console.warn('[abandonedService] Cashfree payment link warning:', linkError);
+    }
+  }
+
+  let emailSent = false;
+  if (channel === 'Email' && details?.email) {
+    const mailRes = await sendAbandonedRecoveryEmail({
+      toEmail: details.email,
+      customerName: details.customer || 'Shopper',
+      storeName: store.store_name || store.shopify_domain || 'CheetahCheckout Store',
+      checkoutNumber: details.checkoutNumber || '',
+      amountLabel: details.amount || '',
+      items: details.items || [],
+      recoveryUrl,
+      paymentLinkUrl,
+    });
+    emailSent = Boolean(mailRes?.emailSent);
+  }
+
+  const digits = String(details?.phone || '').replace(/\D/g, '');
+  const waPhone = digits.length === 10 ? `91${digits}` : digits;
+  const waText = encodeURIComponent(
+    `Hi ${details?.customer || 'there'}, your cart (${details?.amount || ''}) on ${
+      store.store_name || store.shopify_domain || 'our store'
+    } is reserved! Pay instantly: ${paymentLinkUrl || recoveryUrl}`
+  );
+  const whatsappUrl = waPhone ? `https://wa.me/${waPhone}?text=${waText}` : '';
 
   await appendStoreLog(store.id, {
     logType: 'activity',
@@ -421,21 +616,40 @@ export async function triggerAbandonedNudge(user, checkoutId, channel = 'WhatsAp
     payload: {
       checkoutId,
       channel,
+      recoveryUrl,
+      paymentLinkUrl,
+      linkId,
+      whatsappUrl,
+      emailSent,
     },
   });
 
   return {
+    recoveryUrl,
+    paymentLinkUrl,
+    linkId,
+    linkError: linkError || undefined,
+    whatsappUrl,
+    emailSent,
     nudgeInfo: {
       channel,
       sentAtIso: nowIso,
       sentAtLabel: formatCheckoutDate(nowIso),
+      paymentLinkUrl,
+      recoveryUrl,
+      whatsappUrl,
+      emailSent,
     },
     event: {
       id: `nudge-${Date.now()}`,
       eventType: 'system',
-      authorInitials: 'WA',
+      authorInitials: channel === 'Email' ? 'EM' : 'WA',
       authorName: 'Recovery Engine',
-      message: `${channel} recovery nudge logged for checkout ${checkoutId}`,
+      message: `${channel} recovery nudge ${
+        paymentLinkUrl ? '+ Cashfree Pay Link ' : ''
+      }generated for checkout ${details?.checkoutNumber || checkoutId}${
+        emailSent ? ' (Email Sent)' : ''
+      }`,
       time: formatCheckoutDate(nowIso),
     },
   };

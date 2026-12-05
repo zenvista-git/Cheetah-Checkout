@@ -2,10 +2,14 @@ import express from 'express';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import {
   calculateCheckoutQuote,
+  getCheckoutRecoverySnapshot,
   initiateCheckoutPayment,
   listPublicStoreProducts,
+  processCashfreeWebhook,
+  recordCheckoutAbandonment,
   sendCheckoutOtp,
   upsertCheckoutSession,
+  verifyCashfreePaymentLinkAndConvert,
   verifyCheckoutOtp,
   verifyCheckoutPaymentAndCreateOrder,
 } from '../services/checkoutService.js';
@@ -13,6 +17,23 @@ import { getShopifyEnvConfig } from '../services/shopifyCrypto.js';
 import { buildStorefrontLauncherScript } from '../services/storefrontLauncherTemplate.js';
 
 const router = express.Router();
+export const cashfreeWebhookRouter = express.Router();
+
+cashfreeWebhookRouter.post(
+  '/',
+  asyncHandler(async (req, res) => {
+    const rawBody = Buffer.isBuffer(req.body)
+      ? req.body.toString('utf8')
+      : typeof req.body === 'string'
+      ? req.body
+      : JSON.stringify(req.body || {});
+    const timestamp = req.get('x-webhook-timestamp') || '';
+    const signature = req.get('x-webhook-signature') || '';
+
+    const result = await processCashfreeWebhook({ rawBody, timestamp, signature });
+    return res.json({ success: true, ...result });
+  })
+);
 
 // Storefront CORS middleware — allows requests from dashboard localhost & any live *.myshopify.com / merchant domain
 router.use((req, res, next) => {
@@ -105,6 +126,37 @@ router.post(
   '/payment/verify',
   asyncHandler(async (req, res) => {
     const result = await verifyCheckoutPaymentAndCreateOrder(req.body || {});
+    return res.json({ success: true, ...result });
+  })
+);
+
+// POST /api/checkout/abandon — Marks drawer checkout session ABANDONED with cart/address snapshot
+router.post(
+  '/abandon',
+  asyncHandler(async (req, res) => {
+    const result = await recordCheckoutAbandonment(req.body || {});
+    return res.json({ success: true, ...result });
+  })
+);
+
+// GET /api/checkout/recovery/:recoverId?shop=...&rt=... — Restores abandoned cart + address into 1-Click Drawer
+router.get(
+  '/recovery/:recoverId',
+  asyncHandler(async (req, res) => {
+    const result = await getCheckoutRecoverySnapshot({
+      shop: req.query.shop || req.query.storeId || '',
+      recoverId: req.params.recoverId,
+      rt: req.query.rt || '',
+    });
+    return res.json({ success: true, ...result });
+  })
+);
+
+// POST /api/checkout/payment-link/verify — Verifies paid Cashfree recovery payment link & creates Shopify order
+router.post(
+  '/payment-link/verify',
+  asyncHandler(async (req, res) => {
+    const result = await verifyCashfreePaymentLinkAndConvert(req.body || {});
     return res.json({ success: true, ...result });
   })
 );

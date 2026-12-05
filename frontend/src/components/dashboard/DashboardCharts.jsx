@@ -231,28 +231,73 @@ export function TopKpiRow({ analytics, avgCheckoutLatency }) {
   );
 }
 
+function formatYAxisTick(val) {
+  const num = Math.round(Number(val || 0));
+  if (num <= 0) return '₹0';
+  if (num >= 100000) {
+    const l = num / 100000;
+    return `₹${Number.isInteger(l) ? l : l.toFixed(1)}L`;
+  }
+  if (num >= 1000) {
+    const k = num / 1000;
+    return `₹${Number.isInteger(k) ? k : k.toFixed(1)}K`;
+  }
+  return `₹${num.toLocaleString('en-IN')}`;
+}
+
+function computeChartMaxY(values = [], suggestedMaxY = 0) {
+  const peak = Math.max(0, ...values.map((v) => Number(v || 0)));
+  if (peak <= 0) return Math.max(1000, Number(suggestedMaxY || 1000));
+  const padded = peak * 1.2;
+  const mag = Math.pow(10, Math.floor(Math.log10(padded)));
+  const norm = padded / mag;
+  let mult = 10;
+  if (norm <= 1.2) mult = 1.2;
+  else if (norm <= 1.6) mult = 1.6;
+  else if (norm <= 2) mult = 2;
+  else if (norm <= 3) mult = 3;
+  else if (norm <= 4) mult = 4;
+  else if (norm <= 5) mult = 5;
+  else if (norm <= 6) mult = 6;
+  else if (norm <= 8) mult = 8;
+  return Math.max(100, Math.ceil((mult * mag) / 4) * 4);
+}
+
 /* Wide Net Sales Velocity Card: 0->N Draw/Rise + Smooth Column Crosshair Tooltip */
 export function NetSalesCard({ data, currLegend, prevLabel }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const [chartMode, setChartMode] = useState('line'); // 'line' | 'bar'
   const w = 680;
   const h = 235;
-  const padL = 44;
-  const padR = 16;
+  const padL = 52;
+  const padR = 20;
   const innerW = w - padL - padR;
 
-  const currPts = toCoordinates(data.current, innerW, h, 16, 28, data.maxY).map(([x, y]) => [x + padL, y]);
-  const prevPts = toCoordinates(data.prev, innerW, h, 16, 28, data.maxY).map(([x, y]) => [x + padL, y]);
+  const currSeries = Array.isArray(data?.current) && data.current.length ? data.current : [0];
+  const prevSeries = Array.isArray(data?.prev) && data.prev.length ? data.prev : currSeries.map(() => 0);
+  const chartMaxY = computeChartMaxY([...currSeries, ...prevSeries], data?.maxY);
+
+  const currPts = toCoordinates(currSeries, innerW, h, 18, 28, chartMaxY).map(([x, y]) => [x + padL, y]);
+  const prevPts = toCoordinates(prevSeries, innerW, h, 18, 28, chartMaxY).map(([x, y]) => [x + padL, y]);
 
   const currLine = buildSmoothPath(currPts);
   const prevLine = buildSmoothPath(prevPts);
-  const currArea = `${currLine} L ${(padL + innerW).toFixed(1)} ${(h - 28).toFixed(1)} L ${padL} ${(h - 28).toFixed(1)} Z`;
+  const baselineY = h - 28;
+  const currArea = `${currLine} L ${(padL + innerW).toFixed(1)} ${baselineY.toFixed(1)} L ${padL} ${baselineY.toFixed(1)} Z`;
 
-  const yTicks = [25000, 20000, 15000, 10000, 5000, 0];
-  const pointDates = data.dates || data.current.map((_, i) => `Day ${i + 1}`);
+  const yTicks = [
+    chartMaxY,
+    Math.round(chartMaxY * 0.75),
+    Math.round(chartMaxY * 0.5),
+    Math.round(chartMaxY * 0.25),
+    0,
+  ];
+  const pointDates = data?.dates?.length === currSeries.length
+    ? data.dates
+    : currSeries.map((_, i) => `Bucket ${i + 1}`);
 
   const tooltipLeftPct =
-    hoverIdx !== null ? Math.min(76, Math.max(8, (hoverIdx / Math.max(1, data.current.length - 1)) * 84 + 6)) : 0;
+    hoverIdx !== null ? Math.min(76, Math.max(10, (hoverIdx / Math.max(1, currSeries.length - 1)) * 84 + 8)) : 0;
 
   return (
     <article className="dash-card-in flex flex-col justify-between rounded-[1.625rem] border border-[#2B1600]/10 bg-white p-6 sm:p-7 shadow-[0_0.75rem_2.25rem_-0.75rem_rgba(43,22,0,0.06)] transition-all duration-300 hover:border-[#0EA5E9]/45 hover:shadow-[0_1.25rem_3rem_-0.75rem_rgba(43,22,0,0.1)]">
@@ -313,22 +358,25 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
 
       <div className="relative mt-6" onMouseLeave={() => setHoverIdx(null)}>
         {chartMode === 'line' ? (
-          <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto overflow-visible">
+          <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto overflow-hidden">
             <defs>
               <linearGradient id="netSalesAreaGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.28" />
                 <stop offset="65%" stopColor="#38BDF8" stopOpacity="0.07" />
                 <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.0" />
               </linearGradient>
+              <clipPath id="netSalesPlotClip">
+                <rect x={padL - 4} y={14} width={innerW + 8} height={baselineY - 14 + 4} />
+              </clipPath>
             </defs>
 
             {yTicks.map((tick) => {
-              const y = 16 + (h - 44) - (tick / data.maxY) * (h - 44);
+              const y = 18 + (baselineY - 18) - (tick / chartMaxY) * (baselineY - 18);
               return (
                 <g key={tick}>
                   <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="#CBD5E1" strokeOpacity="0.55" strokeDasharray="4 4" />
                   <text x={padL - 8} y={y + 3} textAnchor="end" className="fill-slate-400 text-[10px] font-mono">
-                    {tick === 0 ? '₹0' : `₹${tick / 1000}K`}
+                    {formatYAxisTick(tick)}
                   </text>
                 </g>
               );
@@ -337,9 +385,9 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
             {hoverIdx !== null && (
               <line
                 x1={currPts[hoverIdx][0]}
-                y1={16}
+                y1={18}
                 x2={currPts[hoverIdx][0]}
-                y2={h - 28}
+                y2={baselineY}
                 stroke="#0284C7"
                 strokeOpacity="0.55"
                 strokeWidth="1.5"
@@ -348,7 +396,7 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
             )}
 
             {/* Animated 0 -> N Rise & Draw */}
-            <g className="dash-bar-rise">
+            <g className="dash-bar-rise" clipPath="url(#netSalesPlotClip)">
               <path d={prevLine} fill="none" stroke="#CBD5E1" strokeWidth="2" />
               <path d={currArea} fill="url(#netSalesAreaGrad)" />
               <path d={currLine} fill="none" stroke="#0284C7" strokeWidth="2.8" className="dash-draw-line" />
@@ -356,7 +404,7 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
 
             {/* Full-Column Hover Bands + Crisp Indicator Dots */}
             {currPts.map(([cx, cy], idx) => {
-              const segW = innerW / data.current.length;
+              const segW = innerW / currSeries.length;
               const bandX = padL + idx * segW;
               const [px, py] = prevPts[idx];
               const isH = hoverIdx === idx;
@@ -379,10 +427,11 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
               );
             })}
 
-            {data.xLabels.map((lbl, idx) => {
-              const x = padL + (idx / (data.xLabels.length - 1)) * innerW;
+            {pointDates.map((lbl, idx) => {
+              const x = currPts.length === 1 ? padL + innerW / 2 : padL + (idx / (currPts.length - 1)) * innerW;
+              const anchor = idx === 0 ? 'start' : idx === pointDates.length - 1 ? 'end' : 'middle';
               return (
-                <text key={lbl} x={x} y={h - 6} textAnchor="middle" className="fill-slate-400 text-[10px] font-mono">
+                <text key={`${lbl}-${idx}`} x={x} y={h - 6} textAnchor={anchor} className="fill-slate-400 text-[10px] font-mono">
                   {lbl}
                 </text>
               );
@@ -391,10 +440,10 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
         ) : (
           <div className="pt-2">
             <div className="flex h-[13.5rem] items-end justify-between gap-2 sm:gap-4 border-b border-slate-200 px-2 pb-1">
-              {data.current.map((val, idx) => {
-                const prevVal = data.prev[idx] || 0;
-                const currPct = Math.max(10, Math.min(100, (val / data.maxY) * 100));
-                const prevPct = Math.max(8, Math.min(100, (prevVal / data.maxY) * 100));
+              {currSeries.map((val, idx) => {
+                const prevVal = prevSeries[idx] || 0;
+                const currPct = val > 0 ? Math.max(4, Math.min(100, (val / chartMaxY) * 100)) : 2;
+                const prevPct = prevVal > 0 ? Math.max(4, Math.min(100, (prevVal / chartMaxY) * 100)) : 2;
                 const isHov = hoverIdx === idx;
                 return (
                   <div
@@ -419,8 +468,8 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
               })}
             </div>
             <div className="mt-2.5 flex items-center justify-between px-2 text-xs font-mono text-slate-400">
-              {pointDates.map((lbl) => (
-                <span key={lbl} className="text-center flex-1">{lbl}</span>
+              {pointDates.map((lbl, idx) => (
+                <span key={`${lbl}-${idx}`} className="text-center flex-1">{lbl}</span>
               ))}
             </div>
           </div>
@@ -436,11 +485,11 @@ export function NetSalesCard({ data, currLegend, prevLabel }) {
             <div className="mt-1 flex items-center gap-3 font-mono">
               <span className="inline-flex items-center gap-1.5 font-bold">
                 <span className="h-2 w-2 rounded-full bg-[#38BDF8]" />
-                ₹{data.current[hoverIdx].toLocaleString('en-IN')}
+                ₹{Number(currSeries[hoverIdx] || 0).toLocaleString('en-IN')}
               </span>
               <span className="inline-flex items-center gap-1.5 text-white/65">
                 <span className="h-2 w-2 rounded-full bg-slate-400" />
-                ₹{data.prev[hoverIdx].toLocaleString('en-IN')}
+                ₹{Number(prevSeries[hoverIdx] || 0).toLocaleString('en-IN')}
               </span>
             </div>
           </div>

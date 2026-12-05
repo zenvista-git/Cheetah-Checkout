@@ -1,6 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { decryptToken, decryptTokenBundle, maskSecretToken } from './shopifyCrypto.js';
+import { decryptToken, decryptTokenBundle, encryptToken, maskSecretToken } from './shopifyCrypto.js';
 
 export function isMissingTableError(err) {
   const msg = String(err?.message || err || '').toLowerCase();
@@ -197,15 +197,140 @@ export async function getAllStoreModuleConfigs(storeId) {
   return map;
 }
 
+export function sanitizePaymentGatewaysForClient(payCfg = {}) {
+  const port = process.env.PORT || 5000;
+  const appUrl = String(process.env.APP_URL || `http://localhost:${port}`).trim().replace(/\/+$/, '');
+  const platformCashfreeReady = Boolean(
+    String(process.env.CASHFREE_CLIENT_ID || '').trim() &&
+      String(process.env.CASHFREE_CLIENT_SECRET || '').trim()
+  );
+
+  const rawGateways = Array.isArray(payCfg?.gateways) && payCfg.gateways.length > 0
+    ? payCfg.gateways
+    : [{ id: 'cashfree', name: 'Cashfree Payments', active: platformCashfreeReady, intl: false, keyId: '' }];
+  const hasCashfree = rawGateways.some((g) => g.id === 'cashfree');
+  const normalizedList = hasCashfree
+    ? rawGateways
+    : [...rawGateways, { id: 'cashfree', name: 'Cashfree Payments', active: platformCashfreeReady, intl: false, keyId: '' }];
+
+  const gateways = normalizedList.map((gw) => {
+    const hasCustomSecret = Boolean(gw.keySecretEnc || gw.keySecret);
+    const environment =
+      String(gw.environment || (gw.id === 'cashfree' ? process.env.CASHFREE_ENV || 'SANDBOX' : 'SANDBOX')).toUpperCase() === 'PRODUCTION'
+        ? 'PRODUCTION'
+        : 'SANDBOX';
+
+    const copy = {
+      id: gw.id,
+      name: gw.name,
+      active: Boolean(gw.active),
+      intl: Boolean(gw.intl),
+      keyId: gw.keyId || '',
+      environment,
+      hasSecret: hasCustomSecret,
+      keySecretMasked: hasCustomSecret ? 'cfsk_••••••••••••••••••••' : '',
+      usingPlatformSandbox: Boolean(gw.id === 'cashfree' && !gw.keyId && !hasCustomSecret && platformCashfreeReady),
+      platformFallbackAvailable: gw.id === 'cashfree' ? platformCashfreeReady : false,
+      webhookUrl: gw.id === 'cashfree' ? `${appUrl}/api/checkout/webhooks/cashfree` : '',
+      lastTestedAt: gw.lastTestedAt || null,
+      lastTestOk: typeof gw.lastTestOk === 'boolean' ? gw.lastTestOk : null,
+      lastTestMessage: gw.lastTestMessage || '',
+    };
+    return copy;
+  });
+
+  return {
+    ...(payCfg || {}),
+    gateways,
+  };
+}
+
+export async function prepareModuleConfigForStorage(storeId, moduleKey, configJson = {}) {
+  if (moduleKey !== 'payment_gateways' || !supabase || !storeId) {
+    return configJson || {};
+  }
+
+  const { data: existingRow } = await supabase
+    .from('store_module_configs')
+    .select('config_json')
+    .eq('store_id', storeId)
+    .eq('module_key', 'payment_gateways')
+    .maybeSingle();
+
+  const prevGateways = Array.isArray(existingRow?.config_json?.gateways)
+    ? existingRow.config_json.gateways
+    : [];
+  const prevById = new Map(prevGateways.map((g) => [g.id, g]));
+
+  const incomingGateways = Array.isArray(configJson?.gateways)
+    ? configJson.gateways
+    : prevGateways;
+
+  const mergedGateways = incomingGateways.map((gw) => {
+    const prev = prevById.get(gw.id) || {};
+    const rawSecretInput = typeof gw.keySecret === 'string' ? gw.keySecret.trim() : '';
+    const isMaskedPlaceholder = rawSecretInput.includes('••••');
+
+    let nextSecretEnc = prev.keySecretEnc || '';
+    if (gw.clearSecret) {
+      nextSecretEnc = '';
+    } else if (rawSecretInput && !isMaskedPlaceholder) {
+      nextSecretEnc = encryptToken(rawSecretInput);
+    }
+
+    const nextEnv =
+      String(gw.environment || prev.environment || 'SANDBOX').toUpperCase() === 'PRODUCTION'
+        ? 'PRODUCTION'
+        : 'SANDBOX';
+
+    const cleanGw = {
+      id: gw.id,
+      name: gw.name || prev.name || gw.id,
+      active: gw.active !== undefined ? Boolean(gw.active) : Boolean(prev.active),
+      intl: gw.intl !== undefined ? Boolean(gw.intl) : Boolean(prev.intl),
+      keyId: gw.keyId !== undefined ? String(gw.keyId).trim() : String(prev.keyId || ''),
+      environment: nextEnv,
+      ...(nextSecretEnc ? { keySecretEnc: nextSecretEnc } : {}),
+      ...(gw.lastTestedAt !== undefined
+        ? { lastTestedAt: gw.lastTestedAt }
+        : prev.lastTestedAt
+        ? { lastTestedAt: prev.lastTestedAt }
+        : {}),
+      ...(gw.lastTestOk !== undefined
+        ? { lastTestOk: gw.lastTestOk }
+        : typeof prev.lastTestOk === 'boolean'
+        ? { lastTestOk: prev.lastTestOk }
+        : {}),
+      ...(gw.lastTestMessage !== undefined
+        ? { lastTestMessage: gw.lastTestMessage }
+        : prev.lastTestMessage
+        ? { lastTestMessage: prev.lastTestMessage }
+        : {}),
+    };
+    return cleanGw;
+  });
+
+  return {
+    ...(existingRow?.config_json || {}),
+    ...(configJson || {}),
+    gateways: mergedGateways,
+    routing: {
+      ...(existingRow?.config_json?.routing || {}),
+      ...(configJson?.routing || {}),
+    },
+  };
+}
+
 export async function upsertStoreModuleConfig(storeId, moduleKey, configJson) {
   if (!supabase || !storeId || !moduleKey) return null;
+  const prepared = await prepareModuleConfigForStorage(storeId, moduleKey, configJson || {});
   const { data, error } = await supabase
     .from('store_module_configs')
     .upsert(
       {
         store_id: storeId,
         module_key: moduleKey,
-        config_json: configJson || {},
+        config_json: prepared,
       },
       { onConflict: 'store_id,module_key' }
     )
@@ -361,10 +486,15 @@ export async function fetchStoreWorkspaceBundle(user) {
       .limit(100),
   ]);
 
+  const safeModuleConfigs = {
+    ...(moduleConfigs || {}),
+    payment_gateways: sanitizePaymentGatewaysForClient(moduleConfigs?.payment_gateways || {}),
+  };
+
   return {
     missingSchema: false,
     store: sanitizeStoreForClient(store),
-    moduleConfigs,
+    moduleConfigs: safeModuleConfigs,
     apiKeys: apiKeysRes.data || [],
     teamUsers: teamRes.data || [],
     activityLogs: activityRes.data || [],

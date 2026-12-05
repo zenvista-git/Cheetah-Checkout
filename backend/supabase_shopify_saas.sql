@@ -30,6 +30,7 @@ DROP TABLE IF EXISTS public.sales_channels CASCADE;
 DROP TABLE IF EXISTS public.funnel_stages CASCADE;
 
 -- Drop new tables too if re-running this script cleanly
+DROP TABLE IF EXISTS public.payment_transactions CASCADE;
 DROP TABLE IF EXISTS public.store_billing_ledger CASCADE;
 DROP TABLE IF EXISTS public.store_logs CASCADE;
 DROP TABLE IF EXISTS public.store_team_members CASCADE;
@@ -124,12 +125,21 @@ CREATE TABLE public.checkout_sessions (
   payment_gateway TEXT NOT NULL DEFAULT '',
   gateway_order_id TEXT NOT NULL DEFAULT '',
   gateway_payment_id TEXT NOT NULL DEFAULT '',
+  payment_session_id TEXT NOT NULL DEFAULT '',
+  shipping_address JSONB NOT NULL DEFAULT '{}'::jsonb,
+  cashfree_payment_link_id TEXT NOT NULL DEFAULT '',
+  cashfree_payment_link_url TEXT NOT NULL DEFAULT '',
+  recovery_token TEXT NOT NULL DEFAULT '',
+  recovery_channel TEXT NOT NULL DEFAULT '',
+  recovery_sent_at TIMESTAMPTZ,
+  recovered_at TIMESTAMPTZ,
+  failure_reason TEXT NOT NULL DEFAULT '',
   auth_latency_ms INTEGER NOT NULL DEFAULT 0,
   funnel_stage TEXT NOT NULL DEFAULT 'started' CHECK (
     funnel_stage IN ('started', 'login', 'address', 'payment', 'purchased')
   ),
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (
-    status IN ('ACTIVE', 'ABANDONED', 'CONVERTED', 'FAILED')
+    status IN ('ACTIVE', 'ABANDONED', 'CONVERTED', 'FAILED', 'RECOVERED')
   ),
   utm_source TEXT NOT NULL DEFAULT 'direct',
   utm_medium TEXT NOT NULL DEFAULT '',
@@ -198,6 +208,42 @@ CREATE TABLE public.store_billing_ledger (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 8. PAYMENT TRANSACTIONS: Multi-Tenant PG Orders, Webhooks & Abandoned Payment Links
+CREATE TABLE public.payment_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  store_id UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
+  session_id UUID REFERENCES public.checkout_sessions(id) ON DELETE SET NULL,
+  abandoned_checkout_id TEXT NOT NULL DEFAULT '',
+  gateway TEXT NOT NULL DEFAULT 'cashfree',
+  environment TEXT NOT NULL DEFAULT 'SANDBOX' CHECK (environment IN ('SANDBOX', 'PRODUCTION')),
+  gateway_order_id TEXT NOT NULL,
+  payment_session_id TEXT NOT NULL DEFAULT '',
+  gateway_payment_id TEXT NOT NULL DEFAULT '',
+  payment_link_id TEXT NOT NULL DEFAULT '',
+  payment_link_url TEXT NOT NULL DEFAULT '',
+  payment_method TEXT NOT NULL DEFAULT '',
+  amount_inr NUMERIC(12,2) NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'INR',
+  status TEXT NOT NULL DEFAULT 'CREATED' CHECK (
+    status IN ('CREATED', 'PENDING', 'PAID', 'FAILED', 'USER_DROPPED', 'REFUNDED')
+  ),
+  failure_reason TEXT NOT NULL DEFAULT '',
+  shopify_order_id TEXT NOT NULL DEFAULT '',
+  shopify_order_number TEXT NOT NULL DEFAULT '',
+  customer_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+  cart_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+  raw_webhook_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  webhook_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  paid_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (store_id, gateway_order_id)
+);
+
+CREATE TRIGGER trg_payment_transactions_updated_at
+  BEFORE UPDATE ON public.payment_transactions
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
 -- ----------------------------------------------------------------------------
 -- PART 3: PERFORMANCE INDEXES
 -- ----------------------------------------------------------------------------
@@ -207,6 +253,9 @@ CREATE INDEX idx_checkout_sessions_store_created ON public.checkout_sessions (st
 CREATE INDEX idx_checkout_sessions_status ON public.checkout_sessions (store_id, status);
 CREATE INDEX idx_store_logs_lookup ON public.store_logs (store_id, log_type, created_at DESC);
 CREATE INDEX idx_store_billing_lookup ON public.store_billing_ledger (store_id, created_at DESC);
+CREATE INDEX idx_payment_transactions_store_created ON public.payment_transactions (store_id, created_at DESC);
+CREATE INDEX idx_payment_transactions_gateway_order ON public.payment_transactions (gateway_order_id);
+CREATE INDEX idx_payment_transactions_payment_link ON public.payment_transactions (payment_link_id) WHERE payment_link_id <> '';
 
 -- ----------------------------------------------------------------------------
 -- PART 4: SUPABASE ROLE GRANTS (Fixes 42501 permission denied for service_role)

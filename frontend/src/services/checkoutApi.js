@@ -30,6 +30,20 @@ export function verifyCheckoutPayment(payload) {
   return apiRequest('/api/checkout/payment/verify', { method: 'POST', body: payload });
 }
 
+export function recordCheckoutAbandonment(payload) {
+  return apiRequest('/api/checkout/abandon', { method: 'POST', body: payload });
+}
+
+export function fetchCheckoutRecoverySnapshot(recoverId, shop, rt = '') {
+  const params = new URLSearchParams({ shop: shop || '' });
+  if (rt) params.set('rt', rt);
+  return apiRequest(`/api/checkout/recovery/${encodeURIComponent(recoverId)}?${params.toString()}`);
+}
+
+export function verifyCashfreePaymentLink(payload) {
+  return apiRequest('/api/checkout/payment-link/verify', { method: 'POST', body: payload });
+}
+
 export function fetchShopifyScriptTagStatus() {
   return apiRequest('/api/shopify/script-tag');
 }

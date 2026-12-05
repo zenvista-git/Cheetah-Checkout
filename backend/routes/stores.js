@@ -7,11 +7,16 @@ import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import { sendTeamInviteEmail } from '../services/emailService.js';
 import { upsertUser, sanitizeUser } from '../services/userStore.js';
 import {
+  resolveCashfreeCredentials,
+  testCashfreeCredentials,
+} from '../services/cashfreeService.js';
+import {
   appendStoreLog,
   dispatchStoreWebhooks,
   ensureMerchantStore,
   fetchStoreWorkspaceBundle,
   getAllStoreModuleConfigs,
+  sanitizePaymentGatewaysForClient,
   sanitizeStoreForClient,
   updateMerchantStoreProfile,
   upsertStoreModuleConfig,
@@ -75,8 +80,15 @@ router.patch(
       taxOnShipping: body.taxOnShipping,
     });
 
+    let savedModule = null;
     if (body.moduleKey && ALLOWED_MODULES.has(body.moduleKey) && store?.id) {
-      await upsertStoreModuleConfig(store.id, body.moduleKey, body.configJson || {});
+      const upserted = await upsertStoreModuleConfig(store.id, body.moduleKey, body.configJson || {});
+      if (upserted) {
+        savedModule =
+          body.moduleKey === 'payment_gateways'
+            ? sanitizePaymentGatewaysForClient(upserted.config_json)
+            : upserted.config_json;
+      }
     }
 
     if (store?.id && body.activityLabel) {
@@ -91,6 +103,7 @@ router.patch(
       success: true,
       user: sanitizeUser(updatedUser),
       store: sanitizeStoreForClient(updatedStore || store),
+      ...(savedModule ? { moduleKey: body.moduleKey, moduleConfig: savedModule } : {}),
     });
   })
 );
@@ -459,6 +472,92 @@ router.post(
       },
     });
     return res.json({ success: true, results });
+  })
+);
+
+// POST /api/stores/payment-gateways/test — Live multi-tenant Cashfree Sandbox/Production credential check
+router.post(
+  '/payment-gateways/test',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const store = await ensureMerchantStore(req.user);
+    if (!store?.id) {
+      throw new AppError('Store not found.', { statusCode: 404, code: 'STORE_NOT_FOUND' });
+    }
+
+    const gatewayId = String(req.body?.gatewayId || 'cashfree').toLowerCase();
+    if (gatewayId !== 'cashfree') {
+      return res.json({
+        success: true,
+        connected: Boolean(req.body?.keyId),
+        environment: req.body?.environment || 'SANDBOX',
+        message: `${gatewayId} configuration saved.`,
+      });
+    }
+
+    const configs = await getAllStoreModuleConfigs(store.id);
+    const resolved = resolveCashfreeCredentials(store, configs);
+
+    const inputAppId = String(req.body?.keyId || '').trim();
+    const inputSecretRaw = String(req.body?.keySecret || '').trim();
+    const inputSecret = inputSecretRaw && !inputSecretRaw.includes('••••') ? inputSecretRaw : '';
+    const inputEnv = req.body?.environment
+      ? String(req.body.environment).toUpperCase() === 'PRODUCTION'
+        ? 'PRODUCTION'
+        : 'SANDBOX'
+      : resolved.environment;
+
+    const appId = inputAppId || resolved.appId;
+    const secretKey = inputSecret || (!inputAppId || inputAppId === resolved.appId ? resolved.secretKey : '');
+    const source = inputAppId && inputSecret ? 'store_input' : resolved.source;
+
+    if (!appId || !secretKey) {
+      throw new AppError(
+        'Enter your Cashfree Sandbox App ID & Secret Key (or clear App ID to use platform sandbox credentials).',
+        { statusCode: 400, code: 'CASHFREE_CREDENTIALS_REQUIRED' }
+      );
+    }
+
+    const result = await testCashfreeCredentials({ appId, secretKey, environment: inputEnv });
+
+    const payCfg = configs.payment_gateways || { gateways: [] };
+    const prevGateways = Array.isArray(payCfg.gateways) ? payCfg.gateways : [];
+    const nextGateways = prevGateways.map((gw) =>
+      gw.id === 'cashfree'
+        ? {
+            ...gw,
+            ...(inputAppId ? { keyId: inputAppId } : {}),
+            ...(inputSecret ? { keySecret: inputSecret } : {}),
+            environment: inputEnv,
+            lastTestedAt: new Date().toISOString(),
+            lastTestOk: result.connected,
+            lastTestMessage: result.message,
+          }
+        : gw
+    );
+
+    await upsertStoreModuleConfig(store.id, 'payment_gateways', {
+      ...payCfg,
+      gateways: nextGateways,
+    });
+
+    await appendStoreLog(store.id, {
+      logType: 'activity',
+      eventName: `Tested Cashfree (${result.environment}) connection: ${result.connected ? 'OK' : 'FAILED'}`,
+      actorEmail: req.user.email,
+      statusCode: result.connected ? 200 : 400,
+      payload: {
+        environment: result.environment,
+        source,
+        connected: result.connected,
+      },
+    });
+
+    return res.json({
+      success: true,
+      source,
+      ...result,
+    });
   })
 );
 

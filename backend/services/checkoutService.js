@@ -1,12 +1,23 @@
 import crypto from 'crypto';
 import { supabase } from '../config/supabase.js';
 import { AppError } from '../middleware/errorHandler.js';
+import {
+  createCashfreeOrder,
+  fetchCashfreeOrderStatus,
+  fetchCashfreePaymentLink,
+  findPaymentTransactionByOrderOrLink,
+  isMissingPaymentTableError,
+  resolveCashfreeCredentials,
+  upsertPaymentTransaction,
+  verifyCashfreeWebhookSignature,
+} from './cashfreeService.js';
 import { sendOtpEmail } from './emailService.js';
 import {
   buildShopifyClientForStore,
   getShopifyClientByShop,
   resolvePublicStoreByIdentifier,
 } from './shopifyClient.js';
+import { getShopifyEnvConfig } from './shopifyCrypto.js';
 import { appendStoreLog, dispatchStoreWebhooks, getAllStoreModuleConfigs } from './storeService.js';
 
 const FUNNEL_RANK = {
@@ -102,6 +113,60 @@ async function saveSessionSnapshotLog(storeId, sessionId, payload) {
     statusCode: 200,
     payload: { sessionId, ...payload },
   });
+}
+
+async function safeUpdateCheckoutSession(sessionId, storeId, corePatch = {}, extPatch = {}) {
+  if (!supabase || !sessionId || !storeId) return null;
+  const fullPatch = { ...corePatch, ...extPatch };
+  if (Object.keys(fullPatch).length === 0) return null;
+
+  const { data, error } = await supabase
+    .from('checkout_sessions')
+    .update(fullPatch)
+    .eq('id', sessionId)
+    .eq('store_id', storeId)
+    .select('*')
+    .maybeSingle();
+
+  if (!error) return data;
+  if (isMissingPaymentTableError(error) && Object.keys(corePatch).length > 0) {
+    const safeCore = { ...corePatch };
+    if (safeCore.status === 'RECOVERED') safeCore.status = 'CONVERTED';
+    const { data: retryData } = await supabase
+      .from('checkout_sessions')
+      .update(safeCore)
+      .eq('id', sessionId)
+      .eq('store_id', storeId)
+      .select('*')
+      .maybeSingle();
+    return retryData || null;
+  }
+  return null;
+}
+
+export function signCheckoutRecoveryToken({ storeId, checkoutId, expiresInSec = 7 * 24 * 3600 }) {
+  const payload = {
+    storeId: String(storeId || ''),
+    checkoutId: String(checkoutId || ''),
+    exp: Math.floor(Date.now() / 1000) + expiresInSec,
+  };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyCheckoutRecoveryToken(token = '') {
+  const [body, sig] = String(token || '').split('.');
+  if (!body || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', getSigningSecret()).update(body).digest('base64url');
+  if (!safeTimingEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (parsed.exp && Math.floor(Date.now() / 1000) > Number(parsed.exp)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 async function resolvePublicContext(shopOrStoreId) {
@@ -593,6 +658,11 @@ export async function upsertCheckoutSession(payload = {}) {
   }
 
   if (payload.shippingAddress || shopperPhone || shopperEmail) {
+    if (payload.shippingAddress) {
+      await safeUpdateCheckoutSession(sessionRow.id, store.id, {}, {
+        shipping_address: payload.shippingAddress,
+      });
+    }
     await saveSessionSnapshotLog(store.id, sessionRow.id, {
       funnelStage: sessionRow.funnel_stage,
       status: sessionRow.status,
@@ -809,8 +879,19 @@ function evaluateRtoCodRules({ rtoConfig = {}, items = [], shippingAddress = {},
   const blockedBy = [];
 
   if (cod.collectionFilteringEnabled) {
-    const selectedCols = new Set((cod.blockedCollections || []).map((c) => String(c.id || c)));
-    const itemCollectionIds = items.flatMap((it) => it.collectionIds || []);
+    const selectedCols = new Set();
+    for (const c of cod.blockedCollections || []) {
+      const raw = String(c?.id || c || '').trim();
+      if (!raw) continue;
+      selectedCols.add(raw);
+      selectedCols.add(raw.split('/').pop());
+    }
+    const itemCollectionIds = items.flatMap((it) =>
+      (it.collectionIds || []).flatMap((cid) => {
+        const s = String(cid || '').trim();
+        return s ? [s, s.split('/').pop()] : [];
+      })
+    );
     const mode = cod.collectionRuleMode || 'block';
     if (mode === 'block' && itemCollectionIds.some((cid) => selectedCols.has(cid))) {
       blockedBy.push('collection');
@@ -818,7 +899,13 @@ function evaluateRtoCodRules({ rtoConfig = {}, items = [], shippingAddress = {},
     } else if (
       mode === 'allow' &&
       selectedCols.size > 0 &&
-      items.some((it) => !(it.collectionIds || []).some((cid) => selectedCols.has(cid)))
+      items.some(
+        (it) =>
+          !(it.collectionIds || []).some((cid) => {
+            const s = String(cid || '').trim();
+            return selectedCols.has(s) || selectedCols.has(s.split('/').pop());
+          })
+      )
     ) {
       blockedBy.push('collection');
       reasons.push('COD is available only for selected collections.');
@@ -827,7 +914,11 @@ function evaluateRtoCodRules({ rtoConfig = {}, items = [], shippingAddress = {},
 
   const rawPin = String(shippingAddress?.postalCode || shippingAddress?.pincode || '').trim();
   if (cod.pincodeFilteringEnabled && rawPin) {
-    const pinSet = new Set((cod.blockedPincodes || []).map((p) => String(p).trim()));
+    const pinSet = new Set(
+      (cod.blockedPincodes || [])
+        .map((p) => String(p?.pincode || p?.code || p || '').trim())
+        .filter(Boolean)
+    );
     const mode = cod.pincodeRuleMode || 'block';
     if (mode === 'block' && pinSet.has(rawPin)) {
       blockedBy.push('pincode');
@@ -843,8 +934,19 @@ function evaluateRtoCodRules({ rtoConfig = {}, items = [], shippingAddress = {},
     const shopperPhoneDigits = String(shopper?.phone || shippingAddress?.phone || '').replace(/\D/g, '').slice(-10);
     const shopperEmail = String(shopper?.email || '').trim().toLowerCase();
     const matchUser = (cod.blockedUsers || []).some((u) => {
-      const uEmail = String(u.email || '').trim().toLowerCase();
-      const uPhone = String(u.phone || '').replace(/\D/g, '').slice(-10);
+      let uEmail = '';
+      let uPhone = '';
+      if (typeof u === 'string') {
+        const trimmed = u.trim();
+        if (trimmed.includes('@')) {
+          uEmail = trimmed.toLowerCase();
+        } else {
+          uPhone = trimmed.replace(/\D/g, '').slice(-10);
+        }
+      } else if (u && typeof u === 'object') {
+        uEmail = String(u.email || '').trim().toLowerCase();
+        uPhone = String(u.phone || '').replace(/\D/g, '').slice(-10);
+      }
       return (shopperEmail && uEmail && shopperEmail === uEmail) || (shopperPhoneDigits && uPhone && shopperPhoneDigits === uPhone);
     });
     if (mode === 'block' && matchUser) {
@@ -1304,12 +1406,14 @@ export async function calculateCheckoutQuote(payload = {}) {
   };
 }
 
-function selectGatewayForMethod(configs = {}, paymentMethod = 'upi', explicitGateway = '') {
+function selectGatewayForMethod(configs = {}, paymentMethod = 'upi', explicitGateway = '', store = {}) {
   if (explicitGateway) return explicitGateway.toLowerCase();
   const pm = String(paymentMethod || 'upi').toLowerCase();
   if (pm === 'cod') return 'cod';
 
   const payCfg = configs.payment_gateways || {};
+  const gatewaysList = Array.isArray(payCfg.gateways) ? payCfg.gateways : [];
+  const activeSet = new Set(gatewaysList.filter((g) => g.active).map((g) => String(g.id).toLowerCase()));
   const routing = payCfg.routing || {};
   const routeKey =
     pm === 'card' || pm === 'cards'
@@ -1318,16 +1422,22 @@ function selectGatewayForMethod(configs = {}, paymentMethod = 'upi', explicitGat
       ? 'wallets'
       : pm === 'pay_later'
       ? 'payLater'
+      : pm === 'partial_cod'
+      ? 'upi'
       : pm;
 
   const routedName = String(routing[routeKey] || routing.upi || '').toLowerCase();
-  if (routedName.includes('razorpay')) return 'razorpay';
-  if (routedName.includes('cashfree')) return 'cashfree';
-  if (routedName.includes('phonepe')) return 'phonepe';
+  if (routedName.includes('cashfree') && (activeSet.has('cashfree') || activeSet.size === 0)) return 'cashfree';
+  if (routedName.includes('razorpay') && (activeSet.has('razorpay') || activeSet.size === 0)) return 'razorpay';
+  if (routedName.includes('phonepe') && (activeSet.has('phonepe') || activeSet.size === 0)) return 'phonepe';
 
-  const activeGw = (payCfg.gateways || []).find((g) => g.active);
+  if (activeSet.has('cashfree')) return 'cashfree';
+  const activeGw = gatewaysList.find((g) => g.active);
   if (activeGw) return activeGw.id;
-  return 'razorpay';
+
+  const cfCreds = resolveCashfreeCredentials(store, configs);
+  if (cfCreds.configured) return 'cashfree';
+  return 'cashfree';
 }
 
 function buildSandboxToken(payloadObj) {
@@ -1358,21 +1468,36 @@ export async function initiateCheckoutPayment(payload = {}) {
     });
   }
 
-  const gateway = selectGatewayForMethod(configs, paymentMethod, payload.gateway);
+  const gateway = selectGatewayForMethod(configs, paymentMethod, payload.gateway, store);
   const gatewaysList = configs.payment_gateways?.gateways || [];
   const gwRecord = gatewaysList.find((g) => g.id === gateway) || {};
   const amountPaise = Math.max(100, Math.round(quote.totals.payableNow * 100));
 
   if (payload.sessionId) {
-    await supabase
-      .from('checkout_sessions')
-      .update({
+    await safeUpdateCheckoutSession(
+      payload.sessionId,
+      store.id,
+      {
         funnel_stage: 'payment',
         payment_method: paymentMethod,
         payment_gateway: gateway,
-      })
-      .eq('id', payload.sessionId)
-      .eq('store_id', store.id);
+        coupon_code: quote.coupon?.code || '',
+        discount_inr: quote.totals.totalDiscount,
+        cart_total_inr: quote.totals.grandTotal,
+        cart_items: quote.items,
+      },
+      {
+        ...(payload.shippingAddress ? { shipping_address: payload.shippingAddress } : {}),
+      }
+    );
+    if (payload.shippingAddress) {
+      await saveSessionSnapshotLog(store.id, payload.sessionId, {
+        funnelStage: 'payment',
+        status: 'ACTIVE',
+        shopper: payload.shopper || {},
+        shippingAddress: payload.shippingAddress,
+      });
+    }
   }
 
   if (gateway === 'cod') {
@@ -1428,53 +1553,86 @@ export async function initiateCheckoutPayment(payload = {}) {
     }
   }
 
-  // Live Cashfree Order creation if secret configured
-  if (gateway === 'cashfree' && (process.env.CASHFREE_CLIENT_SECRET || gwRecord.keySecret)) {
-    const cfAppId = gwRecord.keyId || process.env.CASHFREE_CLIENT_ID || '';
-    const cfSecret = gwRecord.keySecret || process.env.CASHFREE_CLIENT_SECRET || '';
-    const cfBase =
-      process.env.CASHFREE_ENV === 'production'
-        ? 'https://api.cashfree.com/pg/orders'
-        : 'https://sandbox.cashfree.com/pg/orders';
-
-    if (cfAppId && cfSecret) {
+  // Live Cashfree Order creation (multi-tenant store keys or platform Sandbox fallback)
+  if (gateway === 'cashfree') {
+    const cfCreds = resolveCashfreeCredentials(store, configs);
+    if (cfCreds.configured) {
+      const envCfg = getShopifyEnvConfig();
+      const shopSlug = encodeURIComponent(store.shopify_domain || store.id);
+      const returnUrl = `${envCfg.clientUrl}/checkout/${shopSlug}?cf_order_id={order_id}&session_id=${encodeURIComponent(
+        payload.sessionId || ''
+      )}`;
+      const notifyUrl = `${envCfg.appUrl}/api/checkout/webhooks/cashfree`;
       const orderId = `cf_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-      const cfRes = await fetch(cfBase, {
-        method: 'POST',
-        headers: {
-          'x-client-id': cfAppId,
-          'x-client-secret': cfSecret,
-          'x-api-version': '2023-08-01',
-          'Content-Type': 'application/json',
+
+      const cfOrder = await createCashfreeOrder({
+        creds: cfCreds,
+        orderId,
+        amountInr: quote.totals.payableNow,
+        currency: quote.currency || 'INR',
+        customer: {
+          name: payload.shopper?.name || payload.shippingAddress?.fullName || 'Shopper',
+          phone: payload.shopper?.phone || payload.shippingAddress?.phone || '',
+          email: payload.shopper?.email || '',
         },
-        body: JSON.stringify({
-          order_id: orderId,
-          order_amount: quote.totals.payableNow,
-          order_currency: quote.currency || 'INR',
-          customer_details: {
-            customer_id: String(payload.shopper?.phone || payload.sessionId || 'shopper').replace(/[^a-zA-Z0-9_-]/g, '_'),
-            customer_phone: String(payload.shopper?.phone || '9999999999').replace(/\D/g, '').slice(-10) || '9999999999',
-            customer_email: payload.shopper?.email || 'shopper@cheetahcheckout.in',
-          },
-        }),
+        returnUrl,
+        notifyUrl,
+        orderNote: `CheetahCheckout • ${store.shopify_domain || store.store_name || store.id}`,
+        orderTags: {
+          storeId: store.id,
+          sessionId: payload.sessionId || '',
+          abandonedCheckoutId: payload.abandonedCheckoutId || '',
+        },
       });
-      const cfJson = await cfRes.json().catch(() => ({}));
-      if (cfRes.ok && cfJson.order_id) {
-        return {
-          gateway: 'cashfree',
-          mode: 'live',
-          gatewayOrderId: cfJson.order_id,
-          paymentSessionId: cfJson.payment_session_id,
-          amountInr: quote.totals.payableNow,
-          currency: quote.currency,
-          initiatedAtMs: startedAtMs,
-          quote,
-        };
+
+      if (payload.sessionId) {
+        await safeUpdateCheckoutSession(
+          payload.sessionId,
+          store.id,
+          { gateway_order_id: cfOrder.orderId, payment_gateway: 'cashfree' },
+          { payment_session_id: cfOrder.paymentSessionId }
+        );
       }
+
+      await upsertPaymentTransaction({
+        store_id: store.id,
+        session_id: payload.sessionId || null,
+        abandoned_checkout_id: String(payload.abandonedCheckoutId || ''),
+        gateway: 'cashfree',
+        environment: cfCreds.environment,
+        gateway_order_id: cfOrder.orderId,
+        payment_session_id: cfOrder.paymentSessionId,
+        payment_method: paymentMethod,
+        amount_inr: quote.totals.payableNow,
+        currency: quote.currency || 'INR',
+        status: 'CREATED',
+        customer_snapshot: {
+          shopper: payload.shopper || {},
+          shippingAddress: payload.shippingAddress || {},
+          couponCode: quote.coupon?.code || '',
+          shippingRateId: quote.shipping?.selectedRateId || '',
+        },
+        cart_snapshot: quote.items || [],
+      });
+
+      return {
+        gateway: 'cashfree',
+        mode: 'cashfree_pg',
+        environment: cfCreds.environment,
+        credentialSource: cfCreds.source,
+        gatewayOrderId: cfOrder.orderId,
+        cfOrderId: cfOrder.cfOrderId,
+        paymentSessionId: cfOrder.paymentSessionId,
+        returnUrl,
+        amountInr: quote.totals.payableNow,
+        currency: quote.currency,
+        initiatedAtMs: startedAtMs,
+        quote,
+      };
     }
   }
 
-  // Signed Cryptographic PG Testnet/Sandbox Session (when merchant PG secret isn't set in .env)
+  // Signed Cryptographic PG Testnet/Sandbox Session (only when no Cashfree/PG keys configured)
   const gatewayOrderId = `${gateway}_ord_${crypto.randomBytes(5).toString('hex')}`;
   const suggestedPaymentId = `${gateway}_pay_${crypto.randomBytes(6).toString('hex')}`;
   const signedSeed = `${gatewayOrderId}|${suggestedPaymentId}`;
@@ -1498,7 +1656,14 @@ export async function initiateCheckoutPayment(payload = {}) {
   };
 }
 
-function verifyGatewayPaymentSignature({ gateway, paymentMethod, store, configs, paymentPayload = {} }) {
+async function verifyGatewayPaymentAsync({
+  gateway,
+  paymentMethod,
+  store,
+  configs,
+  paymentPayload = {},
+  expectedPayableInr = null,
+}) {
   const gw = String(gateway || '').toLowerCase();
   const gatewaysList = configs.payment_gateways?.gateways || [];
   const gwRecord = gatewaysList.find((g) => g.id === gw) || {};
@@ -1512,10 +1677,10 @@ function verifyGatewayPaymentSignature({ gateway, paymentMethod, store, configs,
       .digest('hex');
 
     if (sig && safeTimingEqual(sig, expected)) {
-      return { verified: true, mode: 'cod', gatewayPaymentId: `cod_${Date.now()}` };
+      return { verified: true, mode: 'cod', gatewayOrderId: orderId, gatewayPaymentId: `cod_${Date.now()}` };
     }
     if (paymentPayload.codConfirmed === true && !sig) {
-      return { verified: true, mode: 'cod', gatewayPaymentId: `cod_${Date.now()}` };
+      return { verified: true, mode: 'cod', gatewayOrderId: orderId, gatewayPaymentId: `cod_${Date.now()}` };
     }
     throw new AppError('COD confirmation verification failed.', { statusCode: 403, code: 'COD_VERIFY_FAILED' });
   }
@@ -1554,7 +1719,6 @@ function verifyGatewayPaymentSignature({ gateway, paymentMethod, store, configs,
     const orderId = String(paymentPayload.order_id || paymentPayload.gatewayOrderId || '');
     const paymentId = String(paymentPayload.cf_payment_id || paymentPayload.gatewayPaymentId || '');
     const signature = String(paymentPayload.x_webhook_signature || paymentPayload.signature || '');
-    const timestamp = String(paymentPayload.x_webhook_timestamp || paymentPayload.timestamp || '');
 
     if (orderId.startsWith('cashfree_ord_')) {
       const expected = crypto
@@ -1562,32 +1726,65 @@ function verifyGatewayPaymentSignature({ gateway, paymentMethod, store, configs,
         .update(`${orderId}|${paymentId}`)
         .digest('hex');
       if (!safeTimingEqual(signature, expected)) {
-        throw new AppError('Cashfree signature verification failed.', {
+        throw new AppError('Cashfree sandbox signature verification failed.', {
           statusCode: 403,
           code: 'CASHFREE_SIGNATURE_INVALID',
         });
       }
-      return { verified: true, gatewayOrderId: orderId, gatewayPaymentId: paymentId };
+      return { verified: true, gatewayOrderId: orderId, gatewayPaymentId: paymentId, environment: 'SANDBOX' };
     }
 
-    const cfSecret = gwRecord.keySecret || process.env.CASHFREE_CLIENT_SECRET || '';
-    const rawSignedStr = paymentPayload.rawPayload
-      ? `${timestamp}${paymentPayload.rawPayload}`
-      : `${timestamp}${orderId}|${paymentId}`;
-    if (!cfSecret || !signature) {
-      throw new AppError('Cashfree signature or client secret missing.', {
+    if (!orderId) {
+      throw new AppError('Cashfree order_id is missing.', {
         statusCode: 400,
-        code: 'CASHFREE_SIGNATURE_MISSING',
+        code: 'CASHFREE_ORDER_ID_MISSING',
       });
     }
-    const expectedB64 = crypto.createHmac('sha256', cfSecret).update(rawSignedStr).digest('base64');
-    if (!safeTimingEqual(signature, expectedB64)) {
-      throw new AppError('Cashfree HMAC-SHA256 verification failed.', {
-        statusCode: 403,
-        code: 'CASHFREE_SIGNATURE_INVALID',
+
+    const cfCreds = resolveCashfreeCredentials(store, configs);
+    const cfStatus = await fetchCashfreeOrderStatus({ creds: cfCreds, orderId });
+
+    if (!cfStatus.isPaid) {
+      const failMsg =
+        cfStatus.latestPayment?.payment_message ||
+        cfStatus.latestPayment?.error_details?.error_description ||
+        `Payment not completed (Cashfree status: ${cfStatus.orderStatus})`;
+
+      await upsertPaymentTransaction({
+        store_id: store.id,
+        session_id: paymentPayload.sessionId || null,
+        gateway: 'cashfree',
+        environment: cfCreds.environment,
+        gateway_order_id: orderId,
+        status: cfStatus.latestPayment?.payment_status === 'USER_DROPPED' ? 'USER_DROPPED' : 'FAILED',
+        failure_reason: failMsg,
+      });
+
+      throw new AppError(failMsg, {
+        statusCode: 402,
+        code: 'CASHFREE_PAYMENT_NOT_PAID',
       });
     }
-    return { verified: true, gatewayOrderId: orderId, gatewayPaymentId: paymentId };
+
+    if (expectedPayableInr !== null && cfStatus.orderAmount < Number(expectedPayableInr) - 0.5) {
+      throw new AppError('Cashfree paid amount does not match checkout total.', {
+        statusCode: 400,
+        code: 'CASHFREE_AMOUNT_MISMATCH',
+      });
+    }
+
+    const resolvedPayId = String(
+      cfStatus.paidPayment?.cf_payment_id || paymentId || cfStatus.cfOrderId || orderId
+    );
+
+    return {
+      verified: true,
+      gatewayOrderId: orderId,
+      gatewayPaymentId: resolvedPayId,
+      environment: cfCreds.environment,
+      paymentGroup: cfStatus.paidPayment?.payment_group || '',
+      cfOrder: cfStatus.order,
+    };
   }
 
   if (gw === 'phonepe') {
@@ -1907,26 +2104,96 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
     payload.shop || payload.storeDomain || payload.storeId
   );
 
-  const paymentMethod = String(payload.paymentMethod || 'upi').toLowerCase();
-  const gateway = selectGatewayForMethod(configs, paymentMethod, payload.gateway);
+  // Hydrate missing fields from stored checkout_sessions / payment_transactions (e.g., on Cashfree browser redirect return)
+  let existingSession = null;
+  if (payload.sessionId) {
+    const { data } = await supabase
+      .from('checkout_sessions')
+      .select('*')
+      .eq('id', payload.sessionId)
+      .eq('store_id', store.id)
+      .maybeSingle();
+    existingSession = data || null;
+  }
+
+  let existingTx = null;
+  const reqOrderId = String(payload.order_id || payload.gatewayOrderId || '').trim();
+  if (reqOrderId) {
+    existingTx = await findPaymentTransactionByOrderOrLink({ orderId: reqOrderId });
+  }
+
+  if (
+    (existingSession?.shopify_order_id && ['CONVERTED', 'RECOVERED'].includes(existingSession.status)) ||
+    (existingTx?.shopify_order_id && existingTx.status === 'PAID')
+  ) {
+    return {
+      verified: true,
+      alreadyConverted: true,
+      gateway: existingSession?.payment_gateway || existingTx?.gateway || 'cashfree',
+      paymentMethod: existingSession?.payment_method || existingTx?.payment_method || 'upi',
+      authLatencyMs: existingSession?.auth_latency_ms || 120,
+      order: {
+        id: existingSession?.shopify_order_id || existingTx?.shopify_order_id,
+        legacyId: existingSession?.shopify_order_id || existingTx?.shopify_order_id,
+        name: existingSession?.shopify_order_number || existingTx?.shopify_order_number || '#RECOVERED',
+        financialStatus: 'PAID',
+        totalAmount: Number(existingSession?.cart_total_inr || existingTx?.amount_inr || 0),
+        currency: store.currency || 'INR',
+        via: 'idempotent_existing',
+      },
+      session: existingSession,
+    };
+  }
+
+  const effectiveCartItems =
+    Array.isArray(payload.cartItems) && payload.cartItems.length > 0
+      ? payload.cartItems
+      : Array.isArray(existingTx?.cart_snapshot) && existingTx.cart_snapshot.length > 0
+      ? existingTx.cart_snapshot
+      : Array.isArray(existingSession?.cart_items)
+      ? existingSession.cart_items
+      : [];
+
+  const effectiveShopper = {
+    name: payload.shopper?.name || existingTx?.customer_snapshot?.shopper?.name || existingSession?.shopper_name || '',
+    phone: payload.shopper?.phone || existingTx?.customer_snapshot?.shopper?.phone || existingSession?.shopper_phone || '',
+    email: payload.shopper?.email || existingTx?.customer_snapshot?.shopper?.email || existingSession?.shopper_email || '',
+  };
+
+  const effectiveAddress =
+    payload.shippingAddress && Object.keys(payload.shippingAddress).length > 0
+      ? payload.shippingAddress
+      : existingTx?.customer_snapshot?.shippingAddress || existingSession?.shipping_address || {};
+
+  const effectiveCouponCode =
+    payload.couponCode !== undefined
+      ? payload.couponCode
+      : existingTx?.customer_snapshot?.couponCode || existingSession?.coupon_code || '';
+
+  const effectiveShippingRateId =
+    payload.shippingRateId || existingTx?.customer_snapshot?.shippingRateId || '';
+
+  const paymentMethod = String(
+    payload.paymentMethod || existingSession?.payment_method || existingTx?.payment_method || 'upi'
+  ).toLowerCase();
+  const gateway = selectGatewayForMethod(
+    configs,
+    paymentMethod,
+    payload.gateway || existingSession?.payment_gateway || existingTx?.gateway,
+    store
+  );
 
   try {
-    // 1. Verify PG Signature (Razorpay / Cashfree / PhonePe / COD)
-    const verifiedPg = verifyGatewayPaymentSignature({
-      gateway,
-      paymentMethod,
-      store,
-      configs,
-      paymentPayload: {
-        ...payload,
-        sessionId: payload.sessionId,
-      },
-    });
-
-    // 2. Recompute Authoritative Quote
+    // 1. Recompute Authoritative Quote
     const quote = await calculateCheckoutQuote({
       ...payload,
       shop: store.shopify_domain || store.id,
+      cartItems: effectiveCartItems,
+      shopper: effectiveShopper,
+      shippingAddress: effectiveAddress,
+      couponCode: effectiveCouponCode,
+      shippingRateId: effectiveShippingRateId,
+      paymentMethod,
     });
 
     if (paymentMethod === 'cod' && !quote.codEligibility.allowed) {
@@ -1936,6 +2203,19 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
       });
     }
 
+    // 2. Verify PG Payment (Live Cashfree Order API / HMAC Sandbox / Razorpay / PhonePe / COD)
+    const verifiedPg = await verifyGatewayPaymentAsync({
+      gateway,
+      paymentMethod,
+      store,
+      configs,
+      expectedPayableInr: quote.totals.payableNow,
+      paymentPayload: {
+        ...payload,
+        sessionId: payload.sessionId || existingSession?.id || existingTx?.session_id || '',
+      },
+    });
+
     const clientInitiatedAt = Number(payload.initiatedAtMs || 0);
     const measuredLatency =
       clientInitiatedAt > 0 && verifyStartMs - clientInitiatedAt < 300000
@@ -1943,32 +2223,35 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
         : Math.max(45, Date.now() - verifyStartMs);
 
     // 3. Create Live Shopify Order (`orderCreate` -> `draftOrderComplete` fallback)
-    const gatewayOrderId = verifiedPg.gatewayOrderId || payload.gatewayOrderId || '';
+    const gatewayOrderId = verifiedPg.gatewayOrderId || reqOrderId || '';
     const gatewayPaymentId = verifiedPg.gatewayPaymentId || payload.gatewayPaymentId || '';
+    const targetSessionId = payload.sessionId || existingSession?.id || existingTx?.session_id || '';
+    const wasAbandoned = existingSession?.status === 'ABANDONED' || Boolean(payload.recoverId || existingTx?.abandoned_checkout_id);
 
     const shopifyOrder = await createShopifyOrderFromCheckout({
       client,
       store,
       quote,
-      shopper: payload.shopper || {},
-      shippingAddress: payload.shippingAddress || {},
+      shopper: effectiveShopper,
+      shippingAddress: effectiveAddress,
       paymentMethod,
       gateway,
       gatewayOrderId,
       gatewayPaymentId,
-      sessionId: payload.sessionId || '',
+      sessionId: targetSessionId,
       authLatencyMs: measuredLatency,
     });
 
     const finalLatencyMs = Math.max(measuredLatency, Date.now() - verifyStartMs);
 
-    // 4. Mark checkout_sessions.status = 'CONVERTED' with auth_latency_ms & shopify_order_id
+    // 4. Mark checkout_sessions CONVERTED or RECOVERED + persist payment_transactions
     let updatedSession = null;
-    if (payload.sessionId) {
-      const { data: sRow } = await supabase
-        .from('checkout_sessions')
-        .update({
-          status: 'CONVERTED',
+    if (targetSessionId) {
+      updatedSession = await safeUpdateCheckoutSession(
+        targetSessionId,
+        store.id,
+        {
+          status: wasAbandoned ? 'RECOVERED' : 'CONVERTED',
           funnel_stage: 'purchased',
           shopify_order_id: shopifyOrder.legacyId || shopifyOrder.id,
           shopify_order_number: shopifyOrder.name || '',
@@ -1981,12 +2264,12 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
           discount_inr: quote.totals.totalDiscount,
           cart_total_inr: quote.totals.grandTotal,
           cart_items: quote.items,
-        })
-        .eq('id', payload.sessionId)
-        .eq('store_id', store.id)
-        .select('*')
-        .maybeSingle();
-      updatedSession = sRow;
+        },
+        {
+          ...(wasAbandoned ? { recovered_at: new Date().toISOString() } : {}),
+          failure_reason: '',
+        }
+      );
     } else {
       const { data: sRow } = await supabase
         .from('checkout_sessions')
@@ -1995,9 +2278,9 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
           shopify_checkout_token: `CHK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
           shopify_order_id: shopifyOrder.legacyId || shopifyOrder.id,
           shopify_order_number: shopifyOrder.name || '',
-          shopper_phone: String(payload.shopper?.phone || payload.shippingAddress?.phone || ''),
-          shopper_email: String(payload.shopper?.email || ''),
-          shopper_name: String(payload.shopper?.name || payload.shippingAddress?.fullName || 'Shopper'),
+          shopper_phone: String(effectiveShopper.phone || effectiveAddress?.phone || ''),
+          shopper_email: String(effectiveShopper.email || ''),
+          shopper_name: String(effectiveShopper.name || effectiveAddress?.fullName || 'Shopper'),
           cart_items: quote.items,
           cart_total_inr: quote.totals.grandTotal,
           coupon_code: quote.coupon?.code || '',
@@ -2015,10 +2298,47 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
       updatedSession = sRow;
     }
 
+    if (gatewayOrderId) {
+      await upsertPaymentTransaction({
+        store_id: store.id,
+        session_id: targetSessionId || updatedSession?.id || null,
+        abandoned_checkout_id: String(payload.recoverId || existingTx?.abandoned_checkout_id || ''),
+        gateway,
+        environment: verifiedPg.environment || 'SANDBOX',
+        gateway_order_id: gatewayOrderId,
+        gateway_payment_id: gatewayPaymentId,
+        payment_method: paymentMethod,
+        amount_inr: quote.totals.payableNow,
+        currency: quote.currency || 'INR',
+        status: 'PAID',
+        failure_reason: '',
+        shopify_order_id: shopifyOrder.legacyId || shopifyOrder.id,
+        shopify_order_number: shopifyOrder.name || '',
+        paid_at: new Date().toISOString(),
+      });
+    }
+
+    if (wasAbandoned) {
+      await appendStoreLog(store.id, {
+        logType: 'activity',
+        eventName: 'abandoned:recovered',
+        actorEmail: effectiveShopper.email || effectiveShopper.phone || 'storefront',
+        statusCode: 200,
+        payload: {
+          checkoutId: String(payload.recoverId || targetSessionId || ''),
+          shopifyOrderId: shopifyOrder.id,
+          orderNumber: shopifyOrder.name,
+          gateway,
+          gatewayOrderId,
+          amount: quote.totals.grandTotal,
+        },
+      });
+    }
+
     await appendStoreLog(store.id, {
       logType: 'activity',
-      eventName: `1-Click Order ${shopifyOrder.name} converted via ${gateway.toUpperCase()} (${paymentMethod.toUpperCase()})`,
-      actorEmail: payload.shopper?.email || payload.shopper?.phone || 'storefront',
+      eventName: `1-Click Order ${shopifyOrder.name} ${wasAbandoned ? 'recovered' : 'converted'} via ${gateway.toUpperCase()} (${paymentMethod.toUpperCase()})`,
+      actorEmail: effectiveShopper.email || effectiveShopper.phone || 'storefront',
       statusCode: 200,
       payload: {
         shopifyOrderId: shopifyOrder.id,
@@ -2032,7 +2352,7 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
     });
 
     await dispatchStoreWebhooks(store, configs, {
-      eventName: 'orders/create',
+      eventName: wasAbandoned ? 'abandoned/recovered' : 'orders/create',
       statusCode: 200,
       payload: {
         shopifyOrderId: shopifyOrder.id,
@@ -2040,13 +2360,14 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
         gateway,
         paymentMethod,
         total: quote.totals.grandTotal,
-        customerEmail: payload.shopper?.email || '',
-        customerPhone: payload.shopper?.phone || '',
+        customerEmail: effectiveShopper.email || '',
+        customerPhone: effectiveShopper.phone || '',
       },
     });
 
     return {
       verified: true,
+      recovered: wasAbandoned,
       gateway,
       paymentMethod,
       authLatencyMs: finalLatencyMs,
@@ -2055,13 +2376,512 @@ export async function verifyCheckoutPaymentAndCreateOrder(payload = {}) {
       quoteTotals: quote.totals,
     };
   } catch (err) {
-    if (payload.sessionId) {
-      await supabase
-        .from('checkout_sessions')
-        .update({ status: 'FAILED', payment_method: paymentMethod, payment_gateway: gateway })
-        .eq('id', payload.sessionId)
-        .eq('store_id', store.id);
+    const failSessionId = payload.sessionId || existingSession?.id;
+    if (failSessionId) {
+      await safeUpdateCheckoutSession(
+        failSessionId,
+        store.id,
+        {
+          status: 'ABANDONED',
+          payment_method: paymentMethod,
+          payment_gateway: gateway,
+        },
+        { failure_reason: String(err.message || 'Payment verification failed').slice(0, 240) }
+      );
     }
     throw err;
   }
+}
+
+export async function recordCheckoutAbandonment(payload = {}) {
+  const shopKey = payload.shop || payload.storeDomain || payload.storeId;
+  const { store, configs } = await resolvePublicContext(shopKey);
+  const reason = String(payload.reason || 'Shopper exited before payment completion').slice(0, 240);
+
+  if (!payload.sessionId) {
+    return upsertCheckoutSession({
+      ...payload,
+      status: 'ABANDONED',
+      funnelStage: payload.funnelStage || 'payment',
+    });
+  }
+
+  const updated = await safeUpdateCheckoutSession(
+    payload.sessionId,
+    store.id,
+    {
+      status: 'ABANDONED',
+      ...(payload.funnelStage && FUNNEL_RANK[payload.funnelStage] ? { funnel_stage: payload.funnelStage } : {}),
+      ...(payload.paymentMethod ? { payment_method: String(payload.paymentMethod) } : {}),
+      ...(payload.couponCode !== undefined ? { coupon_code: String(payload.couponCode || '').toUpperCase() } : {}),
+    },
+    {
+      failure_reason: reason,
+      ...(payload.shippingAddress ? { shipping_address: payload.shippingAddress } : {}),
+    }
+  );
+
+  if (payload.gatewayOrderId) {
+    await upsertPaymentTransaction({
+      store_id: store.id,
+      session_id: payload.sessionId,
+      gateway: 'cashfree',
+      gateway_order_id: String(payload.gatewayOrderId),
+      status: 'USER_DROPPED',
+      failure_reason: reason,
+    });
+  }
+
+  await dispatchStoreWebhooks(store, configs, {
+    eventName: 'checkouts/abandoned',
+    statusCode: 200,
+    payload: {
+      sessionId: payload.sessionId,
+      reason,
+      cartTotal: updated?.cart_total_inr || 0,
+    },
+  }).catch(() => {});
+
+  return { session: updated };
+}
+
+export async function getCheckoutRecoverySnapshot({ shop, recoverId = '', rt = '' }) {
+  const { store, client } = await resolvePublicContext(shop);
+  const cleanId = decodeURIComponent(String(recoverId || '')).trim();
+  if (!cleanId) {
+    throw new AppError('Missing recovery identifier.', { statusCode: 400, code: 'RECOVERY_ID_REQUIRED' });
+  }
+
+  if (rt) {
+    const parsed = verifyCheckoutRecoveryToken(rt);
+    if (!parsed || parsed.storeId !== store.id) {
+      throw new AppError('Recovery link is invalid or expired.', { statusCode: 403, code: 'RECOVERY_TOKEN_INVALID' });
+    }
+  }
+
+  // 1. Try UUID checkout_sessions first
+  if (/^[0-9a-f-]{36}$/i.test(cleanId)) {
+    const { data: sessionRow } = await supabase
+      .from('checkout_sessions')
+      .select('*')
+      .eq('id', cleanId)
+      .eq('store_id', store.id)
+      .maybeSingle();
+
+    if (sessionRow) {
+      let addr = sessionRow.shipping_address && Object.keys(sessionRow.shipping_address).length > 0
+        ? sessionRow.shipping_address
+        : null;
+      if (!addr) {
+        const { data: metaLog } = await supabase
+          .from('store_logs')
+          .select('payload')
+          .eq('store_id', store.id)
+          .eq('event_name', 'checkout:session_meta')
+          .contains('payload', { sessionId: sessionRow.id })
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        addr = metaLog?.payload?.shippingAddress || null;
+      }
+
+      return {
+        recoverId: sessionRow.id,
+        sessionId: sessionRow.id,
+        recovered: ['CONVERTED', 'RECOVERED'].includes(sessionRow.status),
+        orderNumber: sessionRow.shopify_order_number || '',
+        items: Array.isArray(sessionRow.cart_items) ? sessionRow.cart_items : [],
+        shopper: {
+          name: sessionRow.shopper_name || addr?.fullName || '',
+          phone: sessionRow.shopper_phone || addr?.phone || '',
+          email: sessionRow.shopper_email || '',
+        },
+        shippingAddress: addr,
+        couponCode: sessionRow.coupon_code || '',
+        paymentMethod: sessionRow.payment_method || 'upi',
+      };
+    }
+  }
+
+  // 2. Fallback: look up snapshot stored in payment_transactions or Shopify Admin abandonedCheckouts
+  let txSnap = null;
+  try {
+    const { data: txData } = await supabase
+      .from('payment_transactions')
+      .select('*')
+      .eq('store_id', store.id)
+      .in('abandoned_checkout_id', [cleanId, encodeURIComponent(cleanId)])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    txSnap = txData || null;
+  } catch {
+    txSnap = null;
+  }
+
+  if (txSnap && Array.isArray(txSnap.cart_snapshot) && txSnap.cart_snapshot.length > 0) {
+    return {
+      recoverId: cleanId,
+      sessionId: txSnap.session_id || '',
+      recovered: txSnap.status === 'PAID' && Boolean(txSnap.shopify_order_id),
+      orderNumber: txSnap.shopify_order_number || '',
+      items: txSnap.cart_snapshot,
+      shopper: txSnap.customer_snapshot?.shopper || {},
+      shippingAddress: txSnap.customer_snapshot?.shippingAddress || null,
+      couponCode: txSnap.customer_snapshot?.couponCode || '',
+      paymentMethod: txSnap.payment_method || 'upi',
+    };
+  }
+
+  if (client && cleanId.startsWith('gid://shopify/AbandonedCheckout/')) {
+    let node = null;
+    try {
+      const res = await client.graphql(
+        `query RecoverShopifyAbandoned($id: ID!) {
+          node(id: $id) {
+            ... on AbandonedCheckout {
+              id
+              customer { firstName lastName email phone }
+              shippingAddress { name address1 address2 city province zip country phone }
+              lineItems(first: 20) {
+                edges {
+                  node {
+                    title quantity
+                    image { url }
+                    variant { id title price }
+                  }
+                }
+              }
+            }
+          }
+        }`,
+        { id: cleanId }
+      );
+      node = res?.node || null;
+    } catch {
+      node = null;
+    }
+
+    if (!node?.id) {
+      try {
+        const listRes = await client.graphql(`
+          query ListRecoverAbandonedCheckouts {
+            abandonedCheckouts(first: 50, sortKey: CREATED_AT, reverse: true) {
+              edges {
+                node {
+                  id
+                  customer { firstName lastName email phone }
+                  shippingAddress { name address1 address2 city province zip country phone }
+                  lineItems(first: 20) {
+                    edges {
+                      node {
+                        title quantity
+                        image { url }
+                        variant { id title price }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        `);
+        const matchEdge = (listRes?.abandonedCheckouts?.edges || []).find(
+          (e) => e?.node?.id === cleanId
+        );
+        node = matchEdge?.node || null;
+      } catch {
+        node = null;
+      }
+    }
+
+    if (node?.id) {
+      const items = (node.lineItems?.edges || []).map(({ node: li }) => ({
+        variantId: li.variant?.id || '',
+        title: li.title,
+        variantTitle: li.variant?.title === 'Default Title' ? '' : li.variant?.title || '',
+        imageUrl: li.image?.url || '',
+        unitPrice: Number(li.variant?.price || 0),
+        quantity: Number(li.quantity || 1),
+      }));
+      const fullName =
+        [node.customer?.firstName, node.customer?.lastName].filter(Boolean).join(' ') ||
+        node.shippingAddress?.name ||
+        '';
+      return {
+        recoverId: cleanId,
+        sessionId: '',
+        recovered: false,
+        items,
+        shopper: {
+          name: fullName,
+          email: node.customer?.email || '',
+          phone: node.customer?.phone || node.shippingAddress?.phone || '',
+        },
+        shippingAddress: node.shippingAddress
+          ? {
+              fullName: node.shippingAddress.name || fullName,
+              phone: node.shippingAddress.phone || node.customer?.phone || '',
+              line1: node.shippingAddress.address1 || '',
+              line2: node.shippingAddress.address2 || '',
+              city: node.shippingAddress.city || '',
+              state: node.shippingAddress.province || '',
+              postalCode: node.shippingAddress.zip || '',
+              countryCode: 'IN',
+            }
+          : null,
+        couponCode: '',
+        paymentMethod: 'upi',
+      };
+    }
+  }
+
+  throw new AppError('Abandoned checkout session not found for recovery.', {
+    statusCode: 404,
+    code: 'RECOVERY_NOT_FOUND',
+  });
+}
+
+export async function verifyCashfreePaymentLinkAndConvert({ shop, linkId = '', recoverId = '' }) {
+  const { store, configs, client } = await resolvePublicContext(shop);
+  const cleanLinkId = String(linkId || '').trim();
+  if (!cleanLinkId) {
+    throw new AppError('Cashfree payment link ID missing.', { statusCode: 400, code: 'LINK_ID_MISSING' });
+  }
+
+  const creds = resolveCashfreeCredentials(store, configs);
+  const linkJson = await fetchCashfreePaymentLink({ creds, linkId: cleanLinkId });
+  if (!linkJson) {
+    throw new AppError('Unable to fetch Cashfree payment link status.', { statusCode: 502, code: 'LINK_LOOKUP_FAILED' });
+  }
+
+  const tx = await findPaymentTransactionByOrderOrLink({ linkId: cleanLinkId });
+  if (tx?.shopify_order_id && tx.status === 'PAID') {
+    return {
+      verified: true,
+      alreadyConverted: true,
+      linkStatus: linkJson.link_status,
+      order: { id: tx.shopify_order_id, name: tx.shopify_order_number || '#RECOVERED' },
+    };
+  }
+
+  if (String(linkJson.link_status || '').toUpperCase() !== 'PAID') {
+    return {
+      verified: false,
+      linkStatus: linkJson.link_status || 'ACTIVE',
+      message: `Cashfree payment link status is ${linkJson.link_status}.`,
+    };
+  }
+
+  const targetRecoverId = recoverId || tx?.abandoned_checkout_id || tx?.session_id || '';
+  const snapshot =
+    tx?.cart_snapshot?.length > 0
+      ? {
+          items: tx.cart_snapshot,
+          shopper: tx.customer_snapshot?.shopper || {},
+          shippingAddress: tx.customer_snapshot?.shippingAddress || {},
+          couponCode: tx.customer_snapshot?.couponCode || '',
+        }
+      : targetRecoverId
+      ? await getCheckoutRecoverySnapshot({ shop: store.shopify_domain || store.id, recoverId: targetRecoverId })
+      : null;
+
+  if (!snapshot || !snapshot.items?.length) {
+    throw new AppError('Payment link is PAID, but cart snapshot was not found for order creation.', {
+      statusCode: 404,
+      code: 'SNAPSHOT_NOT_FOUND',
+    });
+  }
+
+  const quote = await calculateCheckoutQuote({
+    shop: store.shopify_domain || store.id,
+    cartItems: snapshot.items,
+    shopper: snapshot.shopper,
+    shippingAddress: snapshot.shippingAddress || {},
+    couponCode: snapshot.couponCode || '',
+    paymentMethod: 'upi',
+  });
+
+  const orderId = String(linkJson.cf_link_id || cleanLinkId);
+  const shopifyOrder = await createShopifyOrderFromCheckout({
+    client,
+    store,
+    quote,
+    shopper: snapshot.shopper,
+    shippingAddress: snapshot.shippingAddress || {},
+    paymentMethod: 'upi',
+    gateway: 'cashfree',
+    gatewayOrderId: cleanLinkId,
+    gatewayPaymentId: `cflink_${orderId}`,
+    sessionId: tx?.session_id || '',
+    authLatencyMs: 250,
+  });
+
+  if (tx?.gateway_order_id) {
+    await upsertPaymentTransaction({
+      store_id: store.id,
+      gateway_order_id: tx.gateway_order_id,
+      gateway_payment_id: `cflink_${orderId}`,
+      status: 'PAID',
+      shopify_order_id: shopifyOrder.legacyId || shopifyOrder.id,
+      shopify_order_number: shopifyOrder.name || '',
+      paid_at: new Date().toISOString(),
+    });
+  }
+
+  if (tx?.session_id) {
+    await safeUpdateCheckoutSession(
+      tx.session_id,
+      store.id,
+      {
+        status: 'RECOVERED',
+        funnel_stage: 'purchased',
+        shopify_order_id: shopifyOrder.legacyId || shopifyOrder.id,
+        shopify_order_number: shopifyOrder.name || '',
+        payment_gateway: 'cashfree',
+        gateway_order_id: cleanLinkId,
+      },
+      { recovered_at: new Date().toISOString(), failure_reason: '' }
+    );
+  }
+
+  await appendStoreLog(store.id, {
+    logType: 'activity',
+    eventName: 'abandoned:recovered',
+    actorEmail: snapshot.shopper?.email || snapshot.shopper?.phone || 'cashfree-link',
+    statusCode: 200,
+    payload: {
+      checkoutId: targetRecoverId,
+      linkId: cleanLinkId,
+      shopifyOrderId: shopifyOrder.id,
+      orderNumber: shopifyOrder.name,
+      gateway: 'cashfree',
+      amount: linkJson.link_amount_paid || quote.totals.grandTotal,
+    },
+  });
+
+  return {
+    verified: true,
+    recovered: true,
+    linkStatus: 'PAID',
+    order: shopifyOrder,
+  };
+}
+
+export async function processCashfreeWebhook({ rawBody = '', timestamp = '', signature = '' }) {
+  let body = {};
+  try {
+    body = JSON.parse(rawBody || '{}');
+  } catch {
+    throw new AppError('Invalid Cashfree webhook JSON body.', { statusCode: 400, code: 'INVALID_WEBHOOK_JSON' });
+  }
+
+  const eventType = String(body.type || '').toUpperCase();
+  const data = body.data || {};
+  const orderId = String(data.order?.order_id || '');
+  const linkId = String(data.link_id || '');
+  const orderTags = data.order?.order_tags || {};
+  const linkNotes = data.link_notes || {};
+
+  const tx = await findPaymentTransactionByOrderOrLink({ orderId, linkId });
+  const storeId = tx?.store_id || orderTags.storeId || linkNotes.storeId || '';
+  if (!storeId) {
+    return { ignored: true, reason: 'No matching tenant store found for webhook.' };
+  }
+
+  const { store, configs, client } = await resolvePublicContext(storeId);
+  const creds = resolveCashfreeCredentials(store, configs);
+
+  if (creds.secretKey && signature) {
+    const valid = verifyCashfreeWebhookSignature({
+      rawBody,
+      timestamp,
+      signature,
+      secret: creds.secretKey,
+    });
+    if (!valid) {
+      await appendStoreLog(store.id, {
+        logType: 'webhook',
+        eventName: `cashfree/${eventType || 'invalid_sig'}`,
+        actorEmail: 'cashfree-webhook',
+        statusCode: 401,
+        payload: { orderId, linkId, error: 'Invalid HMAC signature' },
+      });
+      throw new AppError('Invalid Cashfree webhook signature.', {
+        statusCode: 401,
+        code: 'CASHFREE_WEBHOOK_HMAC_INVALID',
+      });
+    }
+  }
+
+  await appendStoreLog(store.id, {
+    logType: 'webhook',
+    eventName: `cashfree/${eventType || 'event'}`,
+    actorEmail: 'cashfree-webhook',
+    statusCode: 200,
+    payload: { orderId, linkId, eventType },
+  });
+
+  // Payment Link paid webhook
+  if (eventType === 'PAYMENT_LINK_EVENT' && String(data.link_status || '').toUpperCase() === 'PAID') {
+    const conv = await verifyCashfreePaymentLinkAndConvert({
+      shop: store.shopify_domain || store.id,
+      linkId,
+      recoverId: tx?.abandoned_checkout_id || linkNotes.abandonedCheckoutId || '',
+    });
+    return { handled: true, eventType, ...conv };
+  }
+
+  // Checkout Order Paid webhook -> idempotent conversion if browser closed early!
+  if (eventType === 'PAYMENT_SUCCESS_WEBHOOK' && orderId) {
+    if (tx?.shopify_order_id && tx.status === 'PAID') {
+      return { handled: true, eventType, alreadyConverted: true, orderNumber: tx.shopify_order_number };
+    }
+    const cfPaymentId = String(data.payment?.cf_payment_id || '');
+    const payGroup = String(data.payment?.payment_group || 'upi').toLowerCase();
+    const sessionId = tx?.session_id || orderTags.sessionId || '';
+
+    const conv = await verifyCheckoutPaymentAndCreateOrder({
+      shop: store.shopify_domain || store.id,
+      sessionId,
+      gateway: 'cashfree',
+      gatewayOrderId: orderId,
+      gatewayPaymentId: cfPaymentId,
+      paymentMethod: payGroup,
+    });
+    return { handled: true, eventType, converted: true, order: conv.order };
+  }
+
+  // Payment Failed / User Dropped -> move session to ABANDONED immediately
+  if ((eventType === 'PAYMENT_FAILED_WEBHOOK' || eventType === 'PAYMENT_USER_DROPPED_WEBHOOK') && orderId) {
+    const failReason = String(
+      data.payment?.payment_message || data.error_details?.error_description || eventType
+    ).slice(0, 240);
+    const nextTxStatus = eventType === 'PAYMENT_USER_DROPPED_WEBHOOK' ? 'USER_DROPPED' : 'FAILED';
+
+    await upsertPaymentTransaction({
+      store_id: store.id,
+      session_id: tx?.session_id || orderTags.sessionId || null,
+      gateway: 'cashfree',
+      gateway_order_id: orderId,
+      status: nextTxStatus,
+      failure_reason: failReason,
+      raw_webhook_payload: body,
+      webhook_verified: Boolean(signature),
+    });
+
+    const targetSessionId = tx?.session_id || orderTags.sessionId || '';
+    if (targetSessionId) {
+      await safeUpdateCheckoutSession(
+        targetSessionId,
+        store.id,
+        { status: 'ABANDONED', funnel_stage: 'payment' },
+        { failure_reason: failReason }
+      );
+    }
+
+    return { handled: true, eventType, status: 'ABANDONED', reason: failReason };
+  }
+
+  return { handled: true, eventType, ignored: true };
 }

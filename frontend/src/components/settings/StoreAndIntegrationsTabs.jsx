@@ -18,8 +18,10 @@ import {
   Info,
   KeyRound,
   Link2,
+  Loader2,
   MapPin,
   Plus,
+  ShieldCheck,
   Store,
   Trash2,
   X,
@@ -714,10 +716,23 @@ export function StoreDetailsTab({
 }
 
 /* ------------------------- 2. PAYMENTS TAB ------------------------- */
-export function PaymentsGatewayTab({ paymentsConfig, onUpdatePayments, onOpenCustomizationPayments }) {
+export function PaymentsGatewayTab({
+  paymentsConfig,
+  onUpdatePayments,
+  onTestGateway,
+  onOpenCustomizationPayments,
+}) {
   const [configGateway, setConfigGateway] = useState(null);
   const [gwKey, setGwKey] = useState('');
+  const [gwSecret, setGwSecret] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
+  const [gwEnv, setGwEnv] = useState('SANDBOX');
   const [gwActive, setGwActive] = useState(false);
+  const [clearSecret, setClearSecret] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testBanner, setTestBanner] = useState(null);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
 
   const domestic = (paymentsConfig.gateways || []).filter((g) => !g.intl);
   const intl = (paymentsConfig.gateways || []).filter((g) => g.intl);
@@ -726,16 +741,73 @@ export function PaymentsGatewayTab({ paymentsConfig, onUpdatePayments, onOpenCus
   const openConfig = (gw) => {
     setConfigGateway(gw);
     setGwKey(gw.keyId || '');
-    setGwActive(gw.active);
+    setGwSecret('');
+    setShowSecret(false);
+    setGwEnv(gw.environment === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX');
+    setGwActive(Boolean(gw.active));
+    setClearSecret(false);
+    setTestBanner(
+      gw.lastTestMessage
+        ? { ok: gw.lastTestOk !== false, text: gw.lastTestMessage }
+        : null
+    );
   };
 
-  const saveGateway = (e) => {
+  const handleTestConnection = async () => {
+    if (!onTestGateway || !configGateway || testing) return;
+    setTesting(true);
+    setTestBanner(null);
+    try {
+      const res = await onTestGateway({
+        gatewayId: configGateway.id,
+        keyId: gwKey.trim(),
+        keySecret: gwSecret.trim(),
+        environment: gwEnv,
+      });
+      setTestBanner({ ok: Boolean(res.connected), text: res.message || 'Connection checked.' });
+    } catch (err) {
+      setTestBanner({ ok: false, text: err.message || 'Connection test failed.' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const saveGateway = async (e) => {
     e.preventDefault();
-    const nextGateways = (paymentsConfig.gateways || []).map((g) =>
-      g.id === configGateway.id ? { ...g, keyId: gwKey.trim(), active: gwActive } : g
-    );
-    onUpdatePayments({ gateways: nextGateways }, `Configured ${configGateway.name} payment gateway`);
-    setConfigGateway(null);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const nextGateways = (paymentsConfig.gateways || []).map((g) =>
+        g.id === configGateway.id
+          ? {
+              ...g,
+              keyId: gwKey.trim(),
+              ...(gwSecret.trim() ? { keySecret: gwSecret.trim() } : {}),
+              ...(clearSecret ? { clearSecret: true } : {}),
+              environment: gwEnv,
+              active: gwActive,
+            }
+          : g
+      );
+      await onUpdatePayments(
+        { gateways: nextGateways },
+        `Configured ${configGateway.name} (${gwEnv}) payment gateway`
+      );
+      setConfigGateway(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const copyWebhookUrl = async (url) => {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // clipboard fallback
+    }
+    setCopiedWebhook(true);
+    setTimeout(() => setCopiedWebhook(false), 2000);
   };
 
   const updateRouting = (modeKey, gwName) => {
@@ -754,7 +826,7 @@ export function PaymentsGatewayTab({ paymentsConfig, onUpdatePayments, onOpenCus
           : 'border-[#2B1600]/10 bg-white hover:border-[#CFB37F]'
       }`}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <span className="font-arch text-sm font-black text-[#2B1600]">{gw.name}</span>
         <span
           className={`rounded-full px-2.5 py-0.5 text-[0.625rem] font-bold ${
@@ -766,6 +838,34 @@ export function PaymentsGatewayTab({ paymentsConfig, onUpdatePayments, onOpenCus
           {gw.active ? 'Active' : 'Inactive'}
         </span>
       </div>
+
+      {gw.id === 'cashfree' && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[0.625rem] font-bold">
+          <span
+            className={`rounded-md px-2 py-0.5 ${
+              gw.environment === 'PRODUCTION'
+                ? 'bg-amber-100 text-amber-800'
+                : 'bg-sky-100 text-sky-800'
+            }`}
+          >
+            {gw.environment === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX FREE'}
+          </span>
+          {gw.hasSecret && gw.keyId ? (
+            <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-emerald-800">
+              Own Merchant Keys
+            </span>
+          ) : gw.usingPlatformSandbox || gw.platformFallbackAvailable ? (
+            <span className="rounded-md bg-[#FAF8F4] border border-[#CFB37F]/50 px-2 py-0.5 text-[#A76F2E]">
+              Platform Sandbox Connected
+            </span>
+          ) : (
+            <span className="rounded-md bg-stone-100 px-2 py-0.5 text-stone-600">
+              Keys Not Set
+            </span>
+          )}
+        </div>
+      )}
+
       <div className="flex justify-end">
         <button
           type="button"
@@ -869,31 +969,148 @@ export function PaymentsGatewayTab({ paymentsConfig, onUpdatePayments, onOpenCus
                     className="h-4 w-4 accent-[#2B1600]"
                   />
                 </label>
+
+                <div className="space-y-1.5">
+                  <span className="block font-bold text-[#2B1600]">Environment Mode</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'SANDBOX', label: 'Sandbox (Free Test)' },
+                      { id: 'PRODUCTION', label: 'Production (Live)' },
+                    ].map((envOpt) => (
+                      <button
+                        key={envOpt.id}
+                        type="button"
+                        onClick={() => setGwEnv(envOpt.id)}
+                        className={`cursor-pointer rounded-xl border px-3 py-2 font-bold transition-all ${
+                          gwEnv === envOpt.id
+                            ? 'border-[#2B1600] bg-[#2B1600] text-[#CFB37F]'
+                            : 'border-[#2B1600]/15 bg-[#FAF8F4] text-[#2B1600]/75 hover:border-[#CFB37F]'
+                        }`}
+                      >
+                        {envOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <label className="block font-bold text-[#2B1600]">
-                  Merchant Key ID / Client ID
+                  Merchant App ID / Client ID
                   <input
                     type="text"
                     value={gwKey}
                     onChange={(e) => setGwKey(e.target.value)}
-                    placeholder={`Enter ${configGateway.name} live key`}
+                    placeholder={
+                      configGateway.id === 'cashfree'
+                        ? 'TEST... (or leave blank to use Platform Sandbox)'
+                        : `Enter ${configGateway.name} Client ID`
+                    }
                     className="mt-1.5 w-full rounded-xl border border-[#2B1600]/15 px-3 py-2 font-mono outline-none focus:border-[#CFB37F]"
                   />
                 </label>
+
+                <label className="block font-bold text-[#2B1600]">
+                  <span className="flex items-center justify-between">
+                    <span>Client Secret Key (AES-256 Encrypted)</span>
+                    {configGateway.hasSecret && !clearSecret && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClearSecret(true);
+                          setGwKey('');
+                          setGwSecret('');
+                        }}
+                        className="cursor-pointer text-[0.6875rem] font-bold text-rose-600 hover:underline"
+                      >
+                        Reset to Platform Sandbox
+                      </button>
+                    )}
+                  </span>
+                  <div className="relative mt-1.5">
+                    <input
+                      type={showSecret ? 'text' : 'password'}
+                      value={gwSecret}
+                      onChange={(e) => {
+                        setGwSecret(e.target.value);
+                        setClearSecret(false);
+                      }}
+                      placeholder={
+                        configGateway.hasSecret && !clearSecret
+                          ? '•••• Configured (leave blank to keep existing)'
+                          : 'Enter Secret Key (cfsk_...)'
+                      }
+                      className="w-full rounded-xl border border-[#2B1600]/15 px-3 py-2 pr-9 font-mono outline-none focus:border-[#CFB37F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSecret((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-[#2B1600]/45 hover:text-[#2B1600]"
+                    >
+                      {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </label>
+
+                {configGateway.id === 'cashfree' && configGateway.webhookUrl && (
+                  <div className="rounded-xl border border-[#CFB37F]/40 bg-[#FAF8F4] p-3 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#2B1600]">Cashfree Webhook URL</span>
+                      <button
+                        type="button"
+                        onClick={() => copyWebhookUrl(configGateway.webhookUrl)}
+                        className="inline-flex cursor-pointer items-center gap-1 font-bold text-[#A76F2E] hover:text-[#2B1600]"
+                      >
+                        {copiedWebhook ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedWebhook ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                    <p className="break-all font-mono text-[0.6875rem] text-[#2B1600]/70">
+                      {configGateway.webhookUrl}
+                    </p>
+                  </div>
+                )}
+
+                {testBanner && (
+                  <div
+                    className={`rounded-xl border px-3 py-2.5 font-bold ${
+                      testBanner.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-rose-200 bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {testBanner.text}
+                  </div>
+                )}
               </div>
-              <div className="flex justify-end gap-2 border-t border-[#2B1600]/10 px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={() => setConfigGateway(null)}
-                  className="cursor-pointer rounded-xl border border-[#2B1600]/15 px-4 py-2 text-xs font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="cursor-pointer rounded-xl bg-[#2B1600] px-5 py-2 text-xs font-bold text-[#CFB37F]"
-                >
-                  Save Gateway
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#2B1600]/10 px-5 py-3.5">
+                {configGateway.id === 'cashfree' ? (
+                  <button
+                    type="button"
+                    disabled={testing}
+                    onClick={handleTestConnection}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#CFB37F] bg-[#FAF8F4] px-3.5 py-2 text-xs font-bold text-[#2B1600] hover:bg-white disabled:opacity-50"
+                  >
+                    {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5 text-[#A76F2E]" />}
+                    <span>{testing ? 'Testing...' : 'Test Cashfree'}</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfigGateway(null)}
+                    className="cursor-pointer rounded-xl border border-[#2B1600]/15 px-4 py-2 text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="cursor-pointer rounded-xl bg-[#2B1600] px-5 py-2 text-xs font-bold text-[#CFB37F] disabled:opacity-50"
+                  >
+                    {saving ? 'Saving...' : 'Save Gateway'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>,

@@ -1,24 +1,32 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, ShoppingBag, ShoppingCart, Sparkles, Zap } from 'lucide-react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Loader2, ShoppingBag, ShoppingCart, Sparkles, Zap } from 'lucide-react';
 import StorefrontCheckoutDrawer from '../components/checkout/StorefrontCheckoutDrawer';
-import { fetchStorefrontCatalog } from '../services/checkoutApi';
+import {
+  fetchCheckoutRecoverySnapshot,
+  fetchStorefrontCatalog,
+  verifyCashfreePaymentLink,
+  verifyCheckoutPayment,
+} from '../services/checkoutApi';
 import { useAuth } from '../context/AuthContext';
 
 export default function StorefrontCheckoutPage() {
   const { shop: shopParam } = useParams();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const resolvedShop = shopParam || searchParams.get('shop') || user?.store_domain || '';
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [cashfreeReturnNotice, setCashfreeReturnNotice] = useState(null);
   const [storeName, setStoreName] = useState('Shopify Store');
   const [currency, setCurrency] = useState('INR');
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerItems, setDrawerItems] = useState([]);
+  const [recoveryData, setRecoveryData] = useState(null);
 
   useEffect(() => {
     if (!resolvedShop) {
@@ -36,6 +44,77 @@ export default function StorefrontCheckoutPage() {
         setStoreName(res.storeName || resolvedShop);
         setCurrency(res.currency || 'INR');
         setProducts(res.products || []);
+
+        const params = new URLSearchParams(location.search);
+        const cfOrderId = params.get('cf_order_id');
+        const cfSessionId = params.get('session_id') || '';
+        const cfLinkPaid = params.get('cf_link_paid');
+        const recoverId = params.get('recover');
+        const rt = params.get('rt') || '';
+
+        if (cfOrderId) {
+          try {
+            const verifyRes = await verifyCheckoutPayment({
+              shop: resolvedShop,
+              sessionId: cfSessionId,
+              gateway: 'cashfree',
+              gatewayOrderId: cfOrderId,
+            });
+            if (!active) return;
+            setCashfreeReturnNotice({
+              type: 'success',
+              text: `Cashfree payment verified! Shopify order ${verifyRes.order?.name || ''} confirmed.`,
+            });
+          } catch (vErr) {
+            if (active) {
+              setCashfreeReturnNotice({
+                type: 'error',
+                text: vErr.message || 'Cashfree payment was not completed. Click 1-Click Buy Now to retry.',
+              });
+            }
+          }
+          window.history.replaceState({}, '', location.pathname);
+        } else if (cfLinkPaid) {
+          try {
+            const linkRes = await verifyCashfreePaymentLink({
+              shop: resolvedShop,
+              linkId: cfLinkPaid,
+              recoverId: recoverId || '',
+            });
+            if (!active) return;
+            if (linkRes.verified) {
+              setCashfreeReturnNotice({
+                type: 'success',
+                text: `Abandoned cart recovered via Cashfree! Shopify order ${linkRes.order?.name || ''} created.`,
+              });
+            } else {
+              setCashfreeReturnNotice({
+                type: 'error',
+                text: linkRes.message || 'Cashfree payment link has not been paid yet.',
+              });
+            }
+          } catch (lErr) {
+            if (active) setCashfreeReturnNotice({ type: 'error', text: lErr.message });
+          }
+          window.history.replaceState({}, '', location.pathname);
+        } else if (recoverId) {
+          try {
+            const rec = await fetchCheckoutRecoverySnapshot(recoverId, resolvedShop, rt);
+            if (!active) return;
+            if (rec.recovered) {
+              setCashfreeReturnNotice({
+                type: 'success',
+                text: `This cart is already recovered (${rec.orderNumber || 'Order confirmed'}).`,
+              });
+            } else if (rec.items?.length) {
+              setRecoveryData(rec);
+              setDrawerItems(rec.items);
+              setDrawerOpen(true);
+            }
+          } catch (rErr) {
+            if (active) setError(rErr.message || 'Recovery link expired or invalid.');
+          }
+        }
       } catch (err) {
         if (active) setError(err.message || 'Unable to load Shopify storefront catalog.');
       } finally {
@@ -45,7 +124,7 @@ export default function StorefrontCheckoutPage() {
     return () => {
       active = false;
     };
-  }, [resolvedShop]);
+  }, [resolvedShop, location.search]);
 
   const sym = currency === 'USD' ? '$' : '₹';
 
@@ -112,6 +191,19 @@ export default function StorefrontCheckoutPage() {
             </span>
           </div>
         </div>
+
+        {cashfreeReturnNotice && (
+          <div
+            className={`flex items-center gap-2 rounded-2xl border px-5 py-4 text-xs sm:text-sm font-bold ${
+              cashfreeReturnNotice.type === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-rose-200 bg-rose-50 text-rose-700'
+            }`}
+          >
+            {cashfreeReturnNotice.type === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+            <span>{cashfreeReturnNotice.text}</span>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-xs font-bold text-rose-700">
@@ -188,7 +280,11 @@ export default function StorefrontCheckoutPage() {
         open={drawerOpen}
         shop={resolvedShop}
         initialItems={drawerItems}
-        onClose={() => setDrawerOpen(false)}
+        recoveryData={recoveryData}
+        onClose={() => {
+          setDrawerOpen(false);
+          setRecoveryData(null);
+        }}
       />
     </div>
   );

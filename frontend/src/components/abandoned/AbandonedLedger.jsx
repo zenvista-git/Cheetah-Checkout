@@ -31,12 +31,18 @@ const SEARCH_FIELD_OPTIONS = [
 const SESSION_STATE_OPTIONS = [
   { id: 'Payment Page', label: 'Payment Page' },
   { id: 'Payment Initiated', label: 'Payment Initiated' },
+  { id: 'Payment Failed', label: 'Payment Failed' },
   { id: 'Login Completed', label: 'Login Completed' },
   { id: 'Address Added', label: 'Address Added' },
 ];
 
 export function getSessionStateStyle(state) {
   switch (state) {
+    case 'Payment Failed':
+      return {
+        cls: 'bg-rose-100/90 text-rose-800 border border-rose-200',
+        Icon: CreditCard,
+      };
     case 'Payment Initiated':
       return {
         cls: 'bg-emerald-100/90 text-emerald-800 border border-emerald-200',

@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
+  ExternalLink,
   Mail,
   MapPin,
   Package,
@@ -37,6 +39,8 @@ export default function AbandonedDetailView({
   const [checkout, setCheckout] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedCashfreeUrl, setCopiedCashfreeUrl] = useState(false);
+  const [nudgeChannel, setNudgeChannel] = useState('WhatsApp');
   const [comment, setComment] = useState('');
   const [posting, setPosting] = useState(false);
   const [sendingNudge, setSendingNudge] = useState(false);
@@ -90,17 +94,35 @@ export default function AbandonedDetailView({
     if (!checkout || sendingNudge) return;
     setSendingNudge(true);
     try {
-      const res = await sendRecoveryNudge(checkout.id, 'WhatsApp', user);
+      const res = await sendRecoveryNudge(checkout.id, nudgeChannel, true);
       setCheckout((prev) => ({
         ...prev,
         nudgeInfo: res.nudgeInfo,
+        cashfreePaymentLinkUrl: res.paymentLinkUrl || prev.cashfreePaymentLinkUrl || '',
+        recoveryUrl: res.recoveryUrl || prev.recoveryUrl,
         timeline: res?.event ? [res.event, ...(prev.timeline || [])] : prev.timeline,
       }));
-      setNudgeBanner(`WhatsApp recovery nudge triggered for ${checkout.phone}`);
-      setTimeout(() => setNudgeBanner(''), 3500);
+      setNudgeBanner(
+        res.paymentLinkUrl
+          ? `${nudgeChannel} recovery + Cashfree Pay Link ready${res.emailSent ? ' (Email Sent)' : ''}!`
+          : `${nudgeChannel} recovery link generated${res.emailSent ? ' & emailed' : ''}.`
+      );
+      setTimeout(() => setNudgeBanner(''), 5000);
     } finally {
       setSendingNudge(false);
     }
+  };
+
+  const handleCopyCashfreeUrl = async () => {
+    const link = checkout?.cashfreePaymentLinkUrl || checkout?.nudgeInfo?.paymentLinkUrl;
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      // clipboard fallback
+    }
+    setCopiedCashfreeUrl(true);
+    setTimeout(() => setCopiedCashfreeUrl(false), 2000);
   };
 
   if (loading && !checkout) {
@@ -154,7 +176,23 @@ export default function AbandonedDetailView({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {checkout.recoveredInfo && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Recovered ({checkout.recoveredInfo.orderNumber})
+            </span>
+          )}
+
+          <select
+            value={nudgeChannel}
+            onChange={(e) => setNudgeChannel(e.target.value)}
+            className="cursor-pointer rounded-xl border border-[#2B1600]/15 bg-white px-2.5 py-2 text-xs font-bold text-[#2B1600] outline-none"
+          >
+            <option value="WhatsApp">WhatsApp + Cashfree Link</option>
+            <option value="Email">Email + Cashfree Link</option>
+          </select>
+
           <button
             type="button"
             disabled={sendingNudge}
@@ -162,7 +200,7 @@ export default function AbandonedDetailView({
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2B1600] px-3.5 py-2 text-xs font-bold text-[#CFB37F] shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-[-0.125rem_0.125rem_0_0_#A76F2E] disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
-            <span>{checkout.nudgeInfo ? 'Resend Recovery Nudge' : 'Send Recovery Nudge'}</span>
+            <span>{sendingNudge ? 'Generating...' : checkout.nudgeInfo ? 'Resend Recovery Nudge' : 'Send Recovery Nudge'}</span>
           </button>
 
           <div className="inline-flex items-center overflow-hidden rounded-xl border border-[#2B1600]/12 bg-white">
@@ -191,6 +229,47 @@ export default function AbandonedDetailView({
       {nudgeBanner && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
           {nudgeBanner}
+        </div>
+      )}
+
+      {(checkout.cashfreePaymentLinkUrl || checkout.nudgeInfo?.paymentLinkUrl) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFB37F]/50 bg-[#FAF8F4] px-4 py-3 text-xs">
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-[#2B1600]">Cashfree Instant Recovery Payment Link</p>
+            <p className="truncate font-mono text-[0.6875rem] text-[#A76F2E]">
+              {checkout.cashfreePaymentLinkUrl || checkout.nudgeInfo?.paymentLinkUrl}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyCashfreeUrl}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#2B1600]/15 bg-white px-3 py-1.5 font-bold text-[#2B1600] hover:border-[#CFB37F]"
+            >
+              {copiedCashfreeUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-[#A76F2E]" />}
+              <span>{copiedCashfreeUrl ? 'Copied' : 'Copy Pay Link'}</span>
+            </button>
+            <a
+              href={checkout.cashfreePaymentLinkUrl || checkout.nudgeInfo?.paymentLinkUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#2B1600] px-3 py-1.5 font-bold text-[#CFB37F]"
+            >
+              <span>Open Cashfree Link</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            {checkout.nudgeInfo?.whatsappUrl && (
+              <a
+                href={checkout.nudgeInfo.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 font-bold text-white"
+              >
+                <span>Open WhatsApp</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
         </div>
       )}
 
