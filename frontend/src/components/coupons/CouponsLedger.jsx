@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -123,8 +124,31 @@ export default function CouponsLedger({ dateWindow = null }) {
 
   const handleToggleField = async (e, couponId, field) => {
     e.stopPropagation();
-    await toggleCouponField(couponId, field);
-    reload();
+    const targetCoupon = coupons.find((c) => c.id === couponId);
+    if (!targetCoupon) return;
+    const prevValue = Boolean(targetCoupon[field]);
+    const optimisticNext = !prevValue;
+
+    setCoupons((prev) =>
+      prev.map((c) => (c.id === couponId ? { ...c, [field]: optimisticNext } : c))
+    );
+
+    try {
+      const res = await toggleCouponField(couponId, field);
+      const serverVal =
+        field === 'visibleInCheckout' && res?.visibleInCheckout !== undefined
+          ? Boolean(res.visibleInCheckout)
+          : field === 'active' && res?.active !== undefined
+          ? Boolean(res.active)
+          : optimisticNext;
+      setCoupons((prev) =>
+        prev.map((c) => (c.id === couponId ? { ...c, [field]: serverVal } : c))
+      );
+    } catch {
+      setCoupons((prev) =>
+        prev.map((c) => (c.id === couponId ? { ...c, [field]: prevValue } : c))
+      );
+    }
   };
 
   const handleDelete = async (e, couponId) => {
@@ -480,7 +504,14 @@ export default function CouponsLedger({ dateWindow = null }) {
                   <td className="py-3.5 font-mono font-semibold text-[#2B1600]">{c.orders}</td>
                   <td className="py-3.5 font-mono text-[#2B1600]/80">{formatCouponMoney(c.grossSales)}</td>
                   <td className="py-3.5 font-mono text-[#A76F2E] font-semibold">
-                    {formatCouponMoney(c.discountAmount)}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{formatCouponMoney(c.discountAmount)}</span>
+                      {c.discountLabel && (
+                        <span className="rounded-md border border-[#CFB37F]/45 bg-[#FAF8F4] px-1.5 py-0.5 text-[0.625rem] font-bold text-[#2B1600]">
+                          {c.discountLabel}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3.5 font-mono font-bold text-[#2B1600]">
                     {formatCouponMoney(c.netSales)}
@@ -489,13 +520,20 @@ export default function CouponsLedger({ dateWindow = null }) {
                     {formatCouponDate(c.createdAtIso)}
                   </td>
                   <td className="py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(c.visibleInCheckout)}
-                      onChange={(e) => handleToggleField(e, c.id, 'visibleInCheckout')}
-                      title="Show in 1-Click Checkout Drawer"
-                      className="h-4 w-4 cursor-pointer rounded accent-[#2B1600]"
-                    />
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={Boolean(c.visibleInCheckout)}
+                      onClick={(e) => handleToggleField(e, c.id, 'visibleInCheckout')}
+                      title={c.visibleInCheckout ? 'Visible in 1-Click Checkout Drawer' : 'Click to show in 1-Click Checkout Drawer'}
+                      className={`inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md border transition-all duration-150 ease-out active:scale-90 ${
+                        c.visibleInCheckout
+                          ? 'border-[#2B1600] bg-[#2B1600] text-[#CFB37F] shadow-xs'
+                          : 'border-[#2B1600]/25 bg-white text-transparent hover:border-[#CFB37F]'
+                      }`}
+                    >
+                      <Check className={`h-3.5 w-3.5 transition-transform duration-150 ${c.visibleInCheckout ? 'scale-100' : 'scale-0'}`} />
+                    </button>
                   </td>
                   <td className="py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
                     <button

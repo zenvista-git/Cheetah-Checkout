@@ -50,7 +50,7 @@ export default function CouponWizardModal({ coupon, onClose, onSaved }) {
     id: coupon?.id || '',
     code: coupon?.code || '',
     source: coupon?.source || 'Cheetah',
-    visibleInCheckout: coupon?.visibleInCheckout ?? false,
+    visibleInCheckout: coupon ? Boolean(coupon.visibleInCheckout) : true,
     active: coupon?.active ?? true,
     applyMode: coupon?.applyMode || 'code',
     targetType: coupon?.targetType || 'order',

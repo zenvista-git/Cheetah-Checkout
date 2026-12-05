@@ -386,6 +386,39 @@ async function fetchActiveShopifyDiscounts(client, overrides = {}) {
                   endsAt
                   codes(first: 1) { nodes { code } }
                 }
+                ... on DiscountAutomaticBxgy {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  customerGets {
+                    value {
+                      __typename
+                      ... on DiscountOnQuantity {
+                        effect {
+                          ... on DiscountPercentage { percentage }
+                        }
+                      }
+                    }
+                  }
+                }
+                ... on DiscountCodeBxgy {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  codes(first: 1) { nodes { code } }
+                  customerGets {
+                    value {
+                      __typename
+                      ... on DiscountOnQuantity {
+                        effect {
+                          ... on DiscountPercentage { percentage }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -410,12 +443,17 @@ async function fetchActiveShopifyDiscounts(client, overrides = {}) {
         if (!code) return null;
 
         const valObj = d.customerGets?.value || {};
-        const isPct = valObj.__typename === 'DiscountPercentage' || valObj.percentage !== undefined;
+        const bxgyPct = valObj?.effect?.percentage;
+        const isPct =
+          valObj.__typename === 'DiscountPercentage' ||
+          valObj.percentage !== undefined ||
+          bxgyPct !== undefined;
         const discountType = isFreeShipping ? 'free_shipping' : isPct ? 'percentage' : 'fixed';
+        const rawPct = valObj.percentage !== undefined ? valObj.percentage : bxgyPct;
         const discountValue = isFreeShipping
           ? 0
           : isPct
-          ? Math.round(Number(valObj.percentage || 0) * 100)
+          ? Math.round(Number(rawPct || 0) * 100)
           : Number(valObj.amount?.amount || 0);
 
         const ov = overrides[node.id] || {};

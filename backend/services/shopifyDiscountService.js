@@ -7,19 +7,27 @@ import {
   upsertStoreModuleConfig,
 } from './storeService.js';
 
-function mapDiscountNodeToUi(node, override = {}) {
+function mapDiscountNodeToUi(node, override = {}, orderMetricsMap = {}) {
   const d = node?.discount || {};
   const typename = d.__typename || '';
   const isAuto = typename.includes('Automatic');
+  const isFreeShipping = typename.includes('FreeShipping');
   const code = isAuto
     ? String(d.title || 'AUTO').toUpperCase().replace(/\s+/g, '')
     : d.codes?.nodes?.[0]?.code || d.title || 'COUPON';
 
   const valObj = d.customerGets?.value || {};
-  const isPct = valObj.__typename === 'DiscountPercentage' || valObj.percentage !== undefined;
-  const discountType = isPct ? 'percentage' : 'fixed';
-  const discountValue = isPct
-    ? Math.round(Number(valObj.percentage || 0) * 100)
+  const bxgyPct = valObj?.effect?.percentage;
+  const isPct =
+    valObj.__typename === 'DiscountPercentage' ||
+    valObj.percentage !== undefined ||
+    bxgyPct !== undefined;
+  const discountType = isFreeShipping ? 'free_shipping' : isPct ? 'percentage' : 'fixed';
+  const rawPct = valObj.percentage !== undefined ? valObj.percentage : bxgyPct;
+  const discountValue = isFreeShipping
+    ? 0
+    : isPct
+    ? Math.round(Number(rawPct || 0) * 100)
     : Number(valObj.amount?.amount || 0);
 
   const minReq = d.minimumRequirement || {};
@@ -33,8 +41,16 @@ function mapDiscountNodeToUi(node, override = {}) {
     minRequirementValue = Number(minReq.greaterThanOrEqualToQuantity || 0);
   }
 
-  const ordersCount = Number(d.asyncUsageCount || 0);
-  const netSales = Number(d.totalSales?.amount || 0);
+  const orderStats = orderMetricsMap[code.toUpperCase()] || {};
+  const ordersCount = Math.max(Number(d.asyncUsageCount || 0), Number(orderStats.orders || 0));
+  const grossSales = Number(orderStats.grossSales || d.totalSales?.amount || 0);
+  const netSales = Number(orderStats.netSales || d.totalSales?.amount || 0);
+  const discountAmount = Number(orderStats.discountAmount || 0);
+  const discountLabel = isFreeShipping
+    ? 'Free Shipping'
+    : isPct
+    ? `${discountValue}% OFF`
+    : `₹${discountValue.toLocaleString('en-IN')} OFF`;
 
   return {
     id: node.id,
@@ -42,13 +58,15 @@ function mapDiscountNodeToUi(node, override = {}) {
     code,
     title: d.title || code,
     source: override.source || 'Shopify',
-    visibleInCheckout: Boolean(override.visibleInCheckout),
+    visibleInCheckout:
+      override.visibleInCheckout !== undefined ? Boolean(override.visibleInCheckout) : false,
     active: String(d.status || '').toUpperCase() === 'ACTIVE',
     applyMode: isAuto ? 'automatic' : 'code',
     targetType: override.targetType || 'order',
     selectedProducts: Array.isArray(override.selectedProducts) ? override.selectedProducts : [],
     discountType,
     discountValue,
+    discountLabel,
     hasMaxCap: Boolean(override.hasMaxCap),
     maxCapAmount: override.maxCapAmount || '',
     minRequirementType,
@@ -62,8 +80,8 @@ function mapDiscountNodeToUi(node, override = {}) {
     hasEndDate: Boolean(d.endsAt),
     endDate: d.endsAt || '',
     orders: ordersCount,
-    grossSales: netSales,
-    discountAmount: 0,
+    grossSales,
+    discountAmount,
     netSales,
     createdAtIso: d.startsAt || new Date().toISOString(),
   };
@@ -88,75 +106,147 @@ export async function listShopifyCoupons(user, filters = {}) {
   ]);
   const overrides = configs.coupon_overrides || {};
 
-  const data = await client.graphql(`
-    query ListDiscountNodes {
-      discountNodes(first: 100, sortKey: CREATED_AT, reverse: true) {
-        edges {
-          node {
-            id
-            discount {
-              __typename
-              ... on DiscountCodeBasic {
-                title
-                status
-                startsAt
-                endsAt
-                asyncUsageCount
-                usageLimit
-                appliesOncePerCustomer
-                totalSales { amount }
-                codes(first: 1) { nodes { code } }
-                customerGets {
-                  value {
+  const [data, ordersData] = await Promise.all([
+    client.graphql(`
+      query ListDiscountNodes {
+        discountNodes(first: 100, sortKey: CREATED_AT, reverse: true) {
+          edges {
+            node {
+              id
+              discount {
+                __typename
+                ... on DiscountCodeBasic {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  asyncUsageCount
+                  usageLimit
+                  appliesOncePerCustomer
+                  totalSales { amount }
+                  codes(first: 1) { nodes { code } }
+                  customerGets {
+                    value {
+                      __typename
+                      ... on DiscountPercentage { percentage }
+                      ... on DiscountAmount { amount { amount } }
+                    }
+                  }
+                  minimumRequirement {
                     __typename
-                    ... on DiscountPercentage { percentage }
-                    ... on DiscountAmount { amount { amount } }
+                    ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
+                    ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }
                   }
                 }
-                minimumRequirement {
-                  __typename
-                  ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
-                  ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }
-                }
-              }
-              ... on DiscountAutomaticBasic {
-                title
-                status
-                startsAt
-                endsAt
-                asyncUsageCount
-                customerGets {
-                  value {
+                ... on DiscountAutomaticBasic {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  asyncUsageCount
+                  customerGets {
+                    value {
+                      __typename
+                      ... on DiscountPercentage { percentage }
+                      ... on DiscountAmount { amount { amount } }
+                    }
+                  }
+                  minimumRequirement {
                     __typename
-                    ... on DiscountPercentage { percentage }
-                    ... on DiscountAmount { amount { amount } }
+                    ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
+                    ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }
                   }
                 }
-                minimumRequirement {
-                  __typename
-                  ... on DiscountMinimumSubtotal { greaterThanOrEqualToSubtotal { amount } }
-                  ... on DiscountMinimumQuantity { greaterThanOrEqualToQuantity }
+                ... on DiscountAutomaticBxgy {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  asyncUsageCount
+                  customerGets {
+                    value {
+                      __typename
+                      ... on DiscountOnQuantity {
+                        effect {
+                          ... on DiscountPercentage { percentage }
+                        }
+                      }
+                    }
+                  }
                 }
-              }
-              ... on DiscountCodeFreeShipping {
-                title
-                status
-                startsAt
-                endsAt
-                asyncUsageCount
-                usageLimit
-                appliesOncePerCustomer
-                codes(first: 1) { nodes { code } }
+                ... on DiscountCodeBxgy {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  asyncUsageCount
+                  usageLimit
+                  appliesOncePerCustomer
+                  codes(first: 1) { nodes { code } }
+                  customerGets {
+                    value {
+                      __typename
+                      ... on DiscountOnQuantity {
+                        effect {
+                          ... on DiscountPercentage { percentage }
+                        }
+                      }
+                    }
+                  }
+                }
+                ... on DiscountCodeFreeShipping {
+                  title
+                  status
+                  startsAt
+                  endsAt
+                  asyncUsageCount
+                  usageLimit
+                  appliesOncePerCustomer
+                  codes(first: 1) { nodes { code } }
+                }
               }
             }
           }
         }
       }
+    `),
+    client
+      .graphql(`
+        query ListCouponOrdersStats {
+          orders(first: 100, sortKey: CREATED_AT, reverse: true) {
+            edges {
+              node {
+                discountCodes
+                subtotalPriceSet { shopMoney { amount } }
+                totalDiscountsSet { shopMoney { amount } }
+                totalPriceSet { shopMoney { amount } }
+              }
+            }
+          }
+        }
+      `)
+      .catch(() => null),
+  ]);
+
+  const orderMetricsMap = {};
+  for (const { node: o } of ordersData?.orders?.edges || []) {
+    const codes = Array.isArray(o?.discountCodes) ? o.discountCodes : [];
+    const net = Number(o?.totalPriceSet?.shopMoney?.amount || 0);
+    const disc = Number(o?.totalDiscountsSet?.shopMoney?.amount || 0);
+    const gross = Number(o?.subtotalPriceSet?.shopMoney?.amount || net + disc);
+    for (const rawCode of codes) {
+      const k = String(rawCode || '').trim().toUpperCase();
+      if (!k) continue;
+      if (!orderMetricsMap[k]) orderMetricsMap[k] = { orders: 0, grossSales: 0, discountAmount: 0, netSales: 0 };
+      orderMetricsMap[k].orders += 1;
+      orderMetricsMap[k].grossSales += gross;
+      orderMetricsMap[k].discountAmount += disc;
+      orderMetricsMap[k].netSales += net;
     }
-  `);
+  }
 
   const mapped = (data?.discountNodes?.edges || []).map(({ node }) =>
-    mapDiscountNodeToUi(node, overrides[node.id] || {})
+    mapDiscountNodeToUi(node, overrides[node.id] || {}, orderMetricsMap)
   );
 
   const q = String(filters.search || '').trim().toLowerCase();
@@ -265,6 +355,27 @@ export async function saveShopifyCoupon(user, payload = {}) {
     );
     const errs = res?.discountCodeBasicUpdate?.userErrors || [];
     if (errs.length) throw new AppError(errs[0].message, { statusCode: 400, code: 'SHOPIFY_DISCOUNT_ERROR' });
+  } else if (discountNodeId && discountNodeId.startsWith('gid://shopify/DiscountAutomaticNode/')) {
+    const res = await client.graphql(
+      `mutation UpdateAutoDiscount($id: ID!, $automaticBasicDiscount: DiscountAutomaticBasicInput!) {
+        discountAutomaticBasicUpdate(id: $id, automaticBasicDiscount: $automaticBasicDiscount) {
+          automaticDiscountNode { id }
+          userErrors { field message }
+        }
+      }`,
+      {
+        id: discountNodeId,
+        automaticBasicDiscount: {
+          title: code,
+          startsAt,
+          ...(endsAt ? { endsAt } : { endsAt: null }),
+          customerGets,
+          ...(minimumRequirement ? { minimumRequirement } : {}),
+        },
+      }
+    );
+    const errs = res?.discountAutomaticBasicUpdate?.userErrors || [];
+    if (errs.length) throw new AppError(errs[0].message, { statusCode: 400, code: 'SHOPIFY_DISCOUNT_ERROR' });
   } else if (payload.applyMode === 'automatic') {
     const res = await client.graphql(
       `mutation CreateAutoDiscount($automaticBasicDiscount: DiscountAutomaticBasicInput!) {
@@ -342,16 +453,18 @@ export async function saveShopifyCoupon(user, payload = {}) {
 }
 
 export async function toggleShopifyCouponField(user, couponId, field) {
-  const client = await getShopifyClientForUser(user.id);
-  const configs = await getAllStoreModuleConfigs(client.store.id);
-  const current = configs.coupon_overrides || {};
-
   if (field === 'visibleInCheckout') {
+    const store = await ensureMerchantStore(user);
+    if (!store?.id) throw new AppError('Store not found.', { statusCode: 404, code: 'STORE_NOT_FOUND' });
+    const configs = await getAllStoreModuleConfigs(store.id);
+    const current = configs.coupon_overrides || {};
     const prev = current[couponId] || {};
     current[couponId] = { ...prev, visibleInCheckout: !prev.visibleInCheckout };
-    await upsertStoreModuleConfig(client.store.id, 'coupon_overrides', current);
+    await upsertStoreModuleConfig(store.id, 'coupon_overrides', current);
     return { success: true, visibleInCheckout: current[couponId].visibleInCheckout };
   }
+
+  const client = await getShopifyClientForUser(user.id);
 
   // Toggle active status on Shopify
   const check = await client.graphql(
@@ -363,6 +476,8 @@ export async function toggleShopifyCouponField(user, couponId, field) {
           ... on DiscountCodeBasic { status }
           ... on DiscountCodeFreeShipping { status }
           ... on DiscountAutomaticBasic { status }
+          ... on DiscountAutomaticBxgy { status }
+          ... on DiscountCodeBxgy { status }
         }
       }
     }`,
